@@ -8,7 +8,7 @@ set -e
 BACKUP_DIR="/var/backups/camilalash"
 TIMESTAMP=$(date +"%Y%m%d_%H%M%S")
 FILENAME="camilalash_backup_${TIMESTAMP}.sql.gz"
-RETENTION_DAYS=14
+RETENTION_DAYS=30
 
 mkdir -p "${BACKUP_DIR}"
 
@@ -20,7 +20,7 @@ docker exec -t camilalash_postgres_prod pg_dump -U camilalash_admin camilalash_p
 BACKUP_SIZE=$(du -h "${BACKUP_DIR}/${FILENAME}" | cut -f1)
 echo "[SUCCESS] [$(date)] Backup concluído com sucesso: ${FILENAME} (${BACKUP_SIZE})"
 
-# Limpeza de backups antigos (> 14 dias)
+# Limpeza de backups antigos (> 30 dias de retenção empresarial)
 echo "[INFO] [$(date)] Removendo backups com mais de ${RETENTION_DAYS} dias..."
 find "${BACKUP_DIR}" -type f -name "camilalash_backup_*.sql.gz" -mtime +${RETENTION_DAYS} -exec rm {} \;
 

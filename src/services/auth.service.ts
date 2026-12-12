@@ -1,92 +1,101 @@
 // ========================================================================
 // SISTEMA DE GESTÃO — CAMILA RODRIGUES BEAUTY STUDIO
-// Service: Auth Service
+// Service: Auth Service (Connected to Express & PostgreSQL API)
 // ========================================================================
 
 import { Profile } from '../types';
-import { supabase, isSupabaseConfigured } from '../lib/supabaseClient';
-import { storage } from '../lib/storageAdapter';
-import { auditService } from './audit.service';
+import { apiClient } from '../lib/apiClient';
 
 export interface LoginCredentials {
   email: string;
   password?: string;
 }
 
+interface LoginResponse {
+  user: {
+    id: string;
+    email: string;
+    full_name: string;
+    fullName?: string;
+    role: string;
+    organization_id?: string;
+    organizationId?: string;
+  };
+  accessToken: string;
+  refreshToken: string;
+  expiresIn: string;
+}
+
+interface UserMeResponse {
+  userId: string;
+  id?: string;
+  email: string;
+  fullName: string;
+  full_name?: string;
+  role: string;
+  organizationId: string;
+  organizationName: string;
+}
+
 export const authService = {
   async getCurrentUser(): Promise<Profile | null> {
-    if (isSupabaseConfigured() && supabase) {
-      const { data: { user } } = await supabase.auth.getUser();
-      if (!user) return null;
-      const { data: profile } = await supabase
-        .from('profiles')
-        .select('*')
-        .eq('id', user.id)
-        .single();
-      return profile || null;
-    }
+    const token = apiClient.getAccessToken();
+    if (!token) return null;
 
-    const session = storage.getAuthSession();
-    return session.isAuthenticated ? (session.user as Profile) : null;
+    try {
+      const data = await apiClient.get<UserMeResponse>('/auth/me');
+      const profile: Profile = {
+        id: data.userId || data.id || '',
+        email: data.email,
+        full_name: data.fullName || data.full_name || '',
+        role: (data.role?.toLowerCase() === 'owner' || data.role?.toLowerCase() === 'admin') ? 'admin' : 'staff',
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      };
+      apiClient.setStoredUser(profile);
+      return profile;
+    } catch {
+      // If token expired and refresh fails, return stored or null
+      apiClient.clearTokens();
+      return null;
+    }
   },
 
   async login(credentials: LoginCredentials): Promise<Profile> {
-    if (isSupabaseConfigured() && supabase) {
-      const { data, error } = await supabase.auth.signInWithPassword({
-        email: credentials.email,
-        password: credentials.password || '',
-      });
-      if (error) throw new Error(error.message);
-      const { data: profile } = await supabase
-        .from('profiles')
-        .select('*')
-        .eq('id', data.user.id)
-        .single();
-      
-      await auditService.log({
-        entity_type: 'auth',
-        action: 'login',
-        description: `Usuária ${profile?.full_name || credentials.email} efetuou login no sistema.`,
-      });
-
-      return profile;
-    }
-
-    // Local fallback login
-    const profile = storage.getProfile();
-    storage.setAuthSession({
-      user: profile,
-      token: 'session_token_' + Date.now(),
-      isAuthenticated: true,
+    const data = await apiClient.post<LoginResponse>('/auth/login', {
+      email: credentials.email,
+      password: credentials.password || '',
     });
 
-    await auditService.log({
-      entity_type: 'auth',
-      action: 'login',
-      description: `Camila Rodrigues efetuou login com sucesso.`,
-    });
+    apiClient.setTokens(data.accessToken, data.refreshToken);
 
+    const profile: Profile = {
+      id: data.user.id,
+      email: data.user.email,
+      full_name: data.user.full_name || data.user.fullName || '',
+      role: (data.user.role?.toLowerCase() === 'owner' || data.user.role?.toLowerCase() === 'admin') ? 'admin' : 'staff',
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    };
+
+    apiClient.setStoredUser(profile);
     return profile;
   },
 
   async logout(): Promise<void> {
-    if (isSupabaseConfigured() && supabase) {
-      await supabase.auth.signOut();
+    const refreshToken = apiClient.getRefreshToken();
+    try {
+      if (refreshToken) {
+        await apiClient.post('/auth/logout', { refreshToken });
+      }
+    } catch {
+      // ignore network logout errors
+    } finally {
+      apiClient.clearTokens();
     }
-    storage.setAuthSession({
-      user: null,
-      token: null,
-      isAuthenticated: false,
-    });
   },
 
   async resetPassword(email: string): Promise<void> {
-    if (isSupabaseConfigured() && supabase) {
-      const { error } = await supabase.auth.resetPasswordForEmail(email);
-      if (error) throw new Error(error.message);
-      return;
-    }
-    // Simula envio de e-mail de recuperação
-    await new Promise(res => setTimeout(res, 600));
+    await apiClient.post('/auth/forgot-password', { email });
   },
 };

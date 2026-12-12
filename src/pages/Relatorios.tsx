@@ -12,11 +12,14 @@ import {
   Sparkles,
   FileText,
 } from 'lucide-react';
-import { storage } from '../lib/storageAdapter';
 import { FinancialEntry, FinancialExpense, Appointment, Client, Service } from '../types';
 import { formatBRL, formatDate } from '../utils/formatters';
 import { calculateNetProfit, calculateAverageTicket } from '../utils/financialMath';
 import { exportFinancialReportPDF, exportToCSV } from '../utils/exportUtils';
+import { financeService } from '../services/finance.service';
+import { appointmentsService } from '../services/appointments.service';
+import { clientsService } from '../services/clients.service';
+import { servicesService } from '../services/services.service';
 import { Button } from '../components/common/Button';
 import { Select } from '../components/common/Select';
 import { toast } from 'sonner';
@@ -29,12 +32,23 @@ export const Relatorios: React.FC = () => {
   const [services, setServices] = useState<Service[]>([]);
   const [selectedPeriod, setSelectedPeriod] = useState('current_month');
 
-  const loadData = () => {
-    setEntries(storage.getFinancialEntries());
-    setExpenses(storage.getFinancialExpenses());
-    setAppointments(storage.getAppointments());
-    setClients(storage.getClients());
-    setServices(storage.getServices());
+  const loadData = async () => {
+    try {
+      const [eList, expList, aList, cList, sList] = await Promise.all([
+        financeService.getEntries().catch(() => []),
+        financeService.getExpenses().catch(() => []),
+        appointmentsService.getAll().catch(() => []),
+        clientsService.getAll().catch(() => []),
+        servicesService.getAll().catch(() => []),
+      ]);
+      setEntries(eList);
+      setExpenses(expList);
+      setAppointments(aList);
+      setClients(cList);
+      setServices(sList);
+    } catch (err: unknown) {
+      toast.error('Erro ao carregar dados dos relatórios.');
+    }
   };
 
   useEffect(() => {

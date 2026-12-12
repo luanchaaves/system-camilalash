@@ -1,12 +1,10 @@
 // ========================================================================
 // SISTEMA DE GESTÃO — CAMILA RODRIGUES BEAUTY STUDIO
-// Service: Clients Service
+// Service: Clients Service (Connected to Express & PostgreSQL API)
 // ========================================================================
 
-import { Client, Appointment, FinancialEntry } from '../types';
-import { supabase, isSupabaseConfigured } from '../lib/supabaseClient';
-import { storage } from '../lib/storageAdapter';
-import { auditService } from './audit.service';
+import { Client } from '../types';
+import { apiClient } from '../lib/apiClient';
 
 export interface ClientDTO {
   full_name: string;
@@ -16,150 +14,155 @@ export interface ClientDTO {
   birth_date?: string;
   origin?: string;
   notes?: string;
-  status?: 'active' | 'inactive';
+  allergies?: string;
+  status?: 'active' | 'inactive' | 'ACTIVE' | 'INACTIVE';
+}
+
+interface RawBackendClient {
+  id: string;
+  user_id?: string;
+  organization_id?: string;
+  full_name: string;
+  phone?: string;
+  whatsapp?: string;
+  email?: string;
+  birth_date?: string;
+  origin?: string;
+  status: string;
+  notes?: string;
+  allergies?: string;
+  first_visit_date?: string;
+  created_at: string;
+  updated_at: string;
+  appointments?: Array<{
+    id: string;
+    start_time: string;
+    status: string;
+    total_cents?: number;
+    total_amount?: number;
+  }>;
+  financial_entries?: Array<{
+    id: string;
+    amount_cents?: number;
+    amount?: number;
+    status: string;
+  }>;
+}
+
+interface ClientsResponse {
+  data: RawBackendClient[];
+  meta: {
+    total: number;
+    page: number;
+    limit: number;
+    pages: number;
+  };
+}
+
+function mapBackendClient(c: RawBackendClient): Client {
+  const appointments = c.appointments || [];
+  const entries = c.financial_entries || [];
+
+  const completedApps = appointments.filter(
+    (a) => a.status === 'COMPLETED' || a.status === 'completed'
+  );
+
+  const totalSpentFromEntries = entries
+    .filter((e) => e.status === 'RECEIVED' || e.status === 'received')
+    .reduce((acc, curr) => acc + (curr.amount_cents ? curr.amount_cents / 100 : (curr.amount || 0)), 0);
+
+  const totalSpentFromApps = completedApps.reduce(
+    (acc, curr) => acc + (curr.total_cents ? curr.total_cents / 100 : (curr.total_amount || 0)),
+    0
+  );
+
+  const totalSpent = totalSpentFromEntries > 0 ? totalSpentFromEntries : totalSpentFromApps;
+
+  const sortedApps = [...appointments].sort(
+    (a, b) => new Date(b.start_time).getTime() - new Date(a.start_time).getTime()
+  );
+
+  const lastApp = sortedApps.find(
+    (a) => a.status === 'COMPLETED' || a.status === 'completed' || new Date(a.start_time) < new Date()
+  );
+
+  const nextApp = [...appointments].find(
+    (a) =>
+      (a.status === 'SCHEDULED' || a.status === 'CONFIRMED' || a.status === 'scheduled' || a.status === 'confirmed') &&
+      new Date(a.start_time) >= new Date()
+  );
+
+  return {
+    id: c.id,
+    user_id: c.user_id || c.organization_id || '',
+    full_name: c.full_name,
+    phone: c.phone || '',
+    whatsapp: c.whatsapp || c.phone || '',
+    email: c.email || '',
+    birth_date: c.birth_date ? String(c.birth_date).split('T')[0] : '',
+    origin: c.origin || 'Instagram',
+    notes: c.notes || '',
+    status: c.status?.toLowerCase() === 'inactive' ? 'inactive' : 'active',
+    first_visit_date: c.first_visit_date ? String(c.first_visit_date).split('T')[0] : '',
+    created_at: c.created_at,
+    updated_at: c.updated_at,
+    total_spent: totalSpent,
+    total_appointments: completedApps.length,
+    last_appointment: lastApp?.start_time,
+    next_appointment: nextApp?.start_time,
+  };
 }
 
 export const clientsService = {
   async getAll(): Promise<Client[]> {
-    let clients: Client[] = [];
-
-    if (isSupabaseConfigured() && supabase) {
-      const { data, error } = await supabase
-        .from('clients')
-        .select('*')
-        .order('full_name', { ascending: true });
-      if (error) throw new Error(error.message);
-      clients = data || [];
-    } else {
-      clients = storage.getClients();
-    }
-
-    // Enriquecer dados com métricas relacionais (Total Gasto, Qtd Atendimentos)
-    const appointments: Appointment[] = storage.getAppointments();
-    const entries: FinancialEntry[] = storage.getFinancialEntries();
-
-    return clients.map(client => {
-      const clientAppointments = appointments.filter(a => a.client_id === client.id);
-      const clientEntries = entries.filter(e => e.client_id === client.id && e.status === 'received');
-
-      const totalSpent = clientEntries.reduce((acc, curr) => acc + curr.amount, 0);
-      const sortedApps = [...clientAppointments].sort((a, b) => new Date(b.start_time).getTime() - new Date(a.start_time).getTime());
-
-      const lastApp = sortedApps.find(a => a.status === 'completed' || new Date(a.start_time) < new Date());
-      const nextApp = sortedApps.reverse().find(a => (a.status === 'scheduled' || a.status === 'confirmed') && new Date(a.start_time) >= new Date());
-
-      return {
-        ...client,
-        total_spent: totalSpent,
-        total_appointments: clientAppointments.filter(a => a.status === 'completed').length,
-        last_appointment: lastApp?.start_time,
-        next_appointment: nextApp?.start_time,
-      };
-    });
+    const res = await apiClient.get<ClientsResponse | RawBackendClient[]>('/clients?limit=200');
+    const list = Array.isArray(res) ? res : res.data || [];
+    return list.map(mapBackendClient);
   },
 
   async getById(id: string): Promise<Client | null> {
-    const clients = await this.getAll();
-    return clients.find(c => c.id === id) || null;
+    try {
+      const client = await apiClient.get<RawBackendClient>(`/clients/${id}`);
+      return mapBackendClient(client);
+    } catch {
+      return null;
+    }
   },
 
   async create(dto: ClientDTO): Promise<Client> {
-    const profile = storage.getProfile();
-    const newClient: Client = {
-      id: 'cli_' + Date.now(),
-      user_id: profile?.id || 'usr_camila_01',
+    const payload = {
       full_name: dto.full_name.trim(),
-      phone: dto.phone?.trim(),
+      phone: dto.phone?.trim() || dto.whatsapp.trim(),
       whatsapp: dto.whatsapp.trim(),
-      email: dto.email?.trim(),
-      birth_date: dto.birth_date,
+      email: dto.email?.trim() || null,
+      birth_date: dto.birth_date || null,
       origin: dto.origin || 'Instagram',
-      notes: dto.notes?.trim(),
-      status: dto.status || 'active',
-      first_visit_date: new Date().toISOString().split('T')[0],
-      created_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
-      total_spent: 0,
-      total_appointments: 0,
+      notes: dto.notes?.trim() || null,
+      allergies: dto.allergies?.trim() || null,
+      status: dto.status?.toUpperCase() === 'INACTIVE' ? 'INACTIVE' : 'ACTIVE',
     };
 
-    if (isSupabaseConfigured() && supabase) {
-      const { data, error } = await supabase
-        .from('clients')
-        .insert([newClient])
-        .select()
-        .single();
-      if (error) throw new Error(error.message);
-      newClient.id = data.id;
-    } else {
-      const clients = storage.getClients();
-      storage.setClients([newClient, ...clients]);
-    }
-
-    await auditService.log({
-      entity_type: 'client',
-      entity_id: newClient.id,
-      action: 'create',
-      description: `Cliente "${newClient.full_name}" cadastrada com sucesso.`,
-    });
-
-    return newClient;
+    const created = await apiClient.post<RawBackendClient>('/clients', payload);
+    return mapBackendClient(created);
   },
 
   async update(id: string, dto: Partial<ClientDTO>): Promise<Client> {
-    const currentClients = storage.getClients();
-    const existing = currentClients.find(c => c.id === id);
-    if (!existing) throw new Error('Cliente não encontrada.');
+    const payload: Record<string, unknown> = {};
+    if (dto.full_name !== undefined) payload.full_name = dto.full_name.trim();
+    if (dto.phone !== undefined) payload.phone = dto.phone.trim();
+    if (dto.whatsapp !== undefined) payload.whatsapp = dto.whatsapp.trim();
+    if (dto.email !== undefined) payload.email = dto.email.trim() || null;
+    if (dto.birth_date !== undefined) payload.birth_date = dto.birth_date || null;
+    if (dto.origin !== undefined) payload.origin = dto.origin;
+    if (dto.notes !== undefined) payload.notes = dto.notes?.trim() || null;
+    if (dto.allergies !== undefined) payload.allergies = dto.allergies?.trim() || null;
+    if (dto.status !== undefined) payload.status = dto.status.toUpperCase() === 'INACTIVE' ? 'INACTIVE' : 'ACTIVE';
 
-    const updated: Client = {
-      ...existing,
-      ...dto,
-      updated_at: new Date().toISOString(),
-    };
-
-    if (isSupabaseConfigured() && supabase) {
-      const { error } = await supabase
-        .from('clients')
-        .update(updated)
-        .eq('id', id);
-      if (error) throw new Error(error.message);
-    } else {
-      const updatedList = currentClients.map(c => c.id === id ? updated : c);
-      storage.setClients(updatedList);
-    }
-
-    await auditService.log({
-      entity_type: 'client',
-      entity_id: id,
-      action: 'update',
-      description: `Dados da cliente "${updated.full_name}" foram atualizados.`,
-      changes: dto as Record<string, unknown>,
-    });
-
-    return updated;
+    const updated = await apiClient.put<RawBackendClient>(`/clients/${id}`, payload);
+    return mapBackendClient(updated);
   },
 
   async delete(id: string): Promise<void> {
-    const currentClients = storage.getClients();
-    const existing = currentClients.find(c => c.id === id);
-    if (!existing) throw new Error('Cliente não encontrada.');
-
-    if (isSupabaseConfigured() && supabase) {
-      const { error } = await supabase
-        .from('clients')
-        .delete()
-        .eq('id', id);
-      if (error) throw new Error(error.message);
-    } else {
-      const updatedList = currentClients.filter(c => c.id !== id);
-      storage.setClients(updatedList);
-    }
-
-    await auditService.log({
-      entity_type: 'client',
-      entity_id: id,
-      action: 'delete',
-      description: `Cliente "${existing.full_name}" foi removida do sistema.`,
-    });
+    await apiClient.delete(`/clients/${id}`);
   },
 };

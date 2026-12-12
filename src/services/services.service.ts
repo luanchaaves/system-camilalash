@@ -1,12 +1,10 @@
 // ========================================================================
 // SISTEMA DE GESTÃO — CAMILA RODRIGUES BEAUTY STUDIO
-// Service: Services Service (Procedimentos & Categorias)
+// Service: Services Service (Connected to Express & PostgreSQL API)
 // ========================================================================
 
 import { Service, ServiceCategory } from '../types';
-import { supabase, isSupabaseConfigured } from '../lib/supabaseClient';
-import { storage } from '../lib/storageAdapter';
-import { auditService } from './audit.service';
+import { apiClient } from '../lib/apiClient';
 
 export interface ServiceDTO {
   name: string;
@@ -14,138 +12,121 @@ export interface ServiceDTO {
   description?: string;
   price: number;
   duration_minutes: number;
-  maintenance_price: number;
-  maintenance_duration_minutes: number;
+  maintenance_price?: number;
+  maintenance_duration_minutes?: number;
   is_active?: boolean;
+}
+
+interface RawBackendCategory {
+  id: string;
+  organization_id?: string;
+  name: string;
+  description?: string;
+  is_active: boolean;
+  created_at: string;
+}
+
+interface RawBackendService {
+  id: string;
+  organization_id?: string;
+  user_id?: string;
+  category_id?: string | null;
+  name: string;
+  description?: string | null;
+  price_cents: number;
+  duration_minutes: number;
+  maintenance_price_cents?: number | null;
+  maintenance_duration_minutes?: number | null;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+  category?: RawBackendCategory | null;
+}
+
+interface ServicesListResponse {
+  services: RawBackendService[];
+  categories: RawBackendCategory[];
+}
+
+function mapBackendService(s: RawBackendService): Service {
+  return {
+    id: s.id,
+    user_id: s.user_id || s.organization_id || '',
+    category_id: s.category_id || undefined,
+    name: s.name,
+    description: s.description || '',
+    price: (s.price_cents || 0) / 100,
+    duration_minutes: s.duration_minutes || 120,
+    maintenance_price: s.maintenance_price_cents ? s.maintenance_price_cents / 100 : 0,
+    maintenance_duration_minutes: s.maintenance_duration_minutes || 90,
+    is_active: s.is_active !== undefined ? s.is_active : true,
+    created_at: s.created_at,
+    updated_at: s.updated_at,
+    category: s.category
+      ? {
+          id: s.category.id,
+          user_id: s.category.organization_id || '',
+          name: s.category.name,
+          description: s.category.description || '',
+          is_active: s.category.is_active,
+          created_at: s.category.created_at,
+        }
+      : undefined,
+  };
 }
 
 export const servicesService = {
   async getAll(): Promise<Service[]> {
-    let services: Service[] = [];
-    let categories: ServiceCategory[] = [];
-
-    if (isSupabaseConfigured() && supabase) {
-      const [srvRes, catRes] = await Promise.all([
-        supabase.from('services').select('*').order('name', { ascending: true }),
-        supabase.from('service_categories').select('*'),
-      ]);
-      if (srvRes.error) throw new Error(srvRes.error.message);
-      services = srvRes.data || [];
-      categories = catRes.data || [];
-    } else {
-      services = storage.getServices();
-      categories = storage.getServiceCategories();
-    }
-
-    return services.map(s => ({
-      ...s,
-      category: categories.find(c => c.id === s.category_id),
-    }));
+    const res = await apiClient.get<ServicesListResponse | RawBackendService[]>('/services');
+    const services = Array.isArray(res) ? res : res.services || [];
+    return services.map(mapBackendService);
   },
 
   async getCategories(): Promise<ServiceCategory[]> {
-    if (isSupabaseConfigured() && supabase) {
-      const { data, error } = await supabase.from('service_categories').select('*').order('name');
-      if (error) throw new Error(error.message);
-      return data || [];
-    }
-    return storage.getServiceCategories();
+    const res = await apiClient.get<ServicesListResponse>('/services');
+    const categories = res.categories || [];
+    return categories.map((c) => ({
+      id: c.id,
+      user_id: c.organization_id || '',
+      name: c.name,
+      description: c.description || '',
+      is_active: c.is_active,
+      created_at: c.created_at,
+    }));
   },
 
   async create(dto: ServiceDTO): Promise<Service> {
-    const profile = storage.getProfile();
-    const newService: Service = {
-      id: 'srv_' + Date.now(),
-      user_id: profile?.id || 'usr_camila_01',
+    const payload = {
       name: dto.name.trim(),
-      category_id: dto.category_id,
-      description: dto.description?.trim(),
+      category_id: dto.category_id || null,
+      description: dto.description?.trim() || '',
       price: dto.price,
       duration_minutes: dto.duration_minutes,
-      maintenance_price: dto.maintenance_price,
-      maintenance_duration_minutes: dto.maintenance_duration_minutes,
+      maintenance_price: dto.maintenance_price || 0,
+      maintenance_duration_minutes: dto.maintenance_duration_minutes || 90,
       is_active: dto.is_active !== undefined ? dto.is_active : true,
-      created_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
     };
 
-    if (isSupabaseConfigured() && supabase) {
-      const { data, error } = await supabase
-        .from('services')
-        .insert([newService])
-        .select()
-        .single();
-      if (error) throw new Error(error.message);
-      newService.id = data.id;
-    } else {
-      const services = storage.getServices();
-      storage.setServices([newService, ...services]);
-    }
-
-    await auditService.log({
-      entity_type: 'service',
-      entity_id: newService.id,
-      action: 'create',
-      description: `Novo serviço cadastrado: "${newService.name}" (R$ ${newService.price.toFixed(2)}).`,
-    });
-
-    return newService;
+    const created = await apiClient.post<RawBackendService>('/services', payload);
+    return mapBackendService(created);
   },
 
   async update(id: string, dto: Partial<ServiceDTO>): Promise<Service> {
-    const currentServices = storage.getServices();
-    const existing = currentServices.find(s => s.id === id);
-    if (!existing) throw new Error('Serviço não encontrado.');
+    const payload: Record<string, unknown> = {};
+    if (dto.name !== undefined) payload.name = dto.name.trim();
+    if (dto.category_id !== undefined) payload.category_id = dto.category_id || null;
+    if (dto.description !== undefined) payload.description = dto.description.trim();
+    if (dto.price !== undefined) payload.price = dto.price;
+    if (dto.duration_minutes !== undefined) payload.duration_minutes = dto.duration_minutes;
+    if (dto.maintenance_price !== undefined) payload.maintenance_price = dto.maintenance_price;
+    if (dto.maintenance_duration_minutes !== undefined) payload.maintenance_duration_minutes = dto.maintenance_duration_minutes;
+    if (dto.is_active !== undefined) payload.is_active = dto.is_active;
 
-    const updated: Service = {
-      ...existing,
-      ...dto,
-      updated_at: new Date().toISOString(),
-    };
-
-    if (isSupabaseConfigured() && supabase) {
-      const { error } = await supabase
-        .from('services')
-        .update(updated)
-        .eq('id', id);
-      if (error) throw new Error(error.message);
-    } else {
-      const updatedList = currentServices.map(s => s.id === id ? updated : s);
-      storage.setServices(updatedList);
-    }
-
-    await auditService.log({
-      entity_type: 'service',
-      entity_id: id,
-      action: 'update',
-      description: `Serviço "${updated.name}" foi atualizado.`,
-      changes: dto as Record<string, unknown>,
-    });
-
-    return updated;
+    const updated = await apiClient.put<RawBackendService>(`/services/${id}`, payload);
+    return mapBackendService(updated);
   },
 
   async delete(id: string): Promise<void> {
-    const currentServices = storage.getServices();
-    const existing = currentServices.find(s => s.id === id);
-    if (!existing) throw new Error('Serviço não encontrado.');
-
-    if (isSupabaseConfigured() && supabase) {
-      const { error } = await supabase
-        .from('services')
-        .delete()
-        .eq('id', id);
-      if (error) throw new Error(error.message);
-    } else {
-      const updatedList = currentServices.filter(s => s.id !== id);
-      storage.setServices(updatedList);
-    }
-
-    await auditService.log({
-      entity_type: 'service',
-      entity_id: id,
-      action: 'delete',
-      description: `Serviço "${existing.name}" foi removido do catálogo.`,
-    });
+    await apiClient.delete(`/services/${id}`);
   },
 };

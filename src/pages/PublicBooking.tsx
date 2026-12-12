@@ -3,7 +3,7 @@
 // Page: PublicBooking.tsx (/agendar)
 // ========================================================================
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Calendar,
   Clock,
@@ -13,76 +13,70 @@ import {
   Phone,
   User,
   AlertCircle,
-  MapPin
+  MapPin,
+  Loader2
 } from 'lucide-react';
-
-interface PublicService {
-  id: string;
-  name: string;
-  category: string;
-  description: string;
-  durationMinutes: number;
-  priceCents: number;
-}
+import { toast } from 'sonner';
+import { publicBookingService, PublicService, PublicStudioInfo } from '../services/publicBooking.service';
 
 export const PublicBooking: React.FC = () => {
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
+  const [services, setServices] = useState<PublicService[]>([]);
+  const [studioInfo, setStudioInfo] = useState<PublicStudioInfo | null>(null);
+  const [isLoadingServices, setIsLoadingServices] = useState(true);
+
   const [selectedService, setSelectedService] = useState<PublicService | null>(null);
-  const [selectedDate, setSelectedDate] = useState<string>('2026-03-16');
+  const [selectedDate, setSelectedDate] = useState<string>(() => {
+    const today = new Date();
+    return today.toISOString().split('T')[0];
+  });
+  const [availableSlots, setAvailableSlots] = useState<string[]>([]);
+  const [isLoadingSlots, setIsLoadingSlots] = useState(false);
   const [selectedTime, setSelectedTime] = useState<string>('');
+
   const [clientName, setClientName] = useState('');
   const [clientPhone, setClientPhone] = useState('');
   const [clientNotes, setClientNotes] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [, setBookingConfirmed] = useState(false);
 
-  // 5 Serviços Oficiais do Camila Rodrigues Beauty Studio
-  const services: PublicService[] = [
-    {
-      id: 'srv-cristal',
-      name: 'Extensão de Cílios Volume Cristal',
-      category: 'Extensão de Cílios',
-      description: 'Efeito clássico e natural, ideal para o dia a dia e para quem busca elegância discreta.',
-      durationMinutes: 120,
-      priceCents: 12000 // R$ 120,00
-    },
-    {
-      id: 'srv-esmeralda',
-      name: 'Extensão de Cílios Volume Esmeralda',
-      category: 'Extensão de Cílios',
-      description: 'Volume híbrido com destaque marcante no olhar e densidade moderada.',
-      durationMinutes: 120,
-      priceCents: 12500 // R$ 125,00
-    },
-    {
-      id: 'srv-jade',
-      name: 'Extensão de Cílios Volume Jade (Brasileiro)',
-      category: 'Extensão de Cílios',
-      description: 'Fios em formato Y para retenção superior, leveza e acabamento sofisticado.',
-      durationMinutes: 120,
-      priceCents: 13500 // R$ 135,00
-    },
-    {
-      id: 'srv-rubi',
-      name: 'Extensão de Cílios Volume Rubi (Russo)',
-      category: 'Extensão de Cílios',
-      description: 'Fans artesanais ultrafinos para máxima densidade, preenchimento e glamour.',
-      durationMinutes: 150,
-      priceCents: 14500 // R$ 145,00
-    },
-    {
-      id: 'srv-perola',
-      name: 'Extensão de Cílios Volume Pérola VIP',
-      category: 'Extensão de Cílios',
-      description: 'Procedimento de luxo com visagismo personalizado, fios de seda e mimo exclusivo.',
-      durationMinutes: 150,
-      priceCents: 15000 // R$ 150,00
+  // Carregar dados públicos do Studio e Serviços
+  useEffect(() => {
+    async function loadInitialData() {
+      setIsLoadingServices(true);
+      try {
+        const [servicesData, studioData] = await Promise.all([
+          publicBookingService.getPublicServices(),
+          publicBookingService.getStudioInfo().catch(() => null)
+        ]);
+        setServices(servicesData || []);
+        if (studioData) setStudioInfo(studioData);
+      } catch (err: any) {
+        toast.error('Erro ao carregar catálogo de procedimentos.');
+      } finally {
+        setIsLoadingServices(false);
+      }
     }
-  ];
+    loadInitialData();
+  }, []);
 
-  const availableTimeSlots = [
-    '09:00', '11:00', '14:00', '16:00', '18:00'
-  ];
+  // Carregar horários disponíveis ao mudar de data ou serviço
+  useEffect(() => {
+    if (step === 2 && selectedService && selectedDate) {
+      async function loadSlots() {
+        setIsLoadingSlots(true);
+        try {
+          const res = await publicBookingService.getAvailableSlots(selectedDate, selectedService?.id);
+          setAvailableSlots(res.slots || []);
+        } catch (err: any) {
+          toast.error('Não foi possível verificar horários livres para esta data.');
+          setAvailableSlots([]);
+        } finally {
+          setIsLoadingSlots(false);
+        }
+      }
+      loadSlots();
+    }
+  }, [step, selectedDate, selectedService]);
 
   const handleSelectService = (srv: PublicService) => {
     setSelectedService(srv);
@@ -94,17 +88,34 @@ export const PublicBooking: React.FC = () => {
     setStep(3);
   };
 
-  const handleSubmitBooking = (e: React.FormEvent) => {
+  const handleSubmitBooking = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!clientName || !clientPhone || !selectedService || !selectedTime) return;
+    if (!clientName.trim() || !clientPhone.trim() || !selectedService || !selectedTime) {
+      toast.error('Por favor, preencha todos os campos obrigatórios.');
+      return;
+    }
 
     setIsSubmitting(true);
-    setTimeout(() => {
-      setIsSubmitting(false);
-      setBookingConfirmed(true);
+    try {
+      await publicBookingService.bookAppointment({
+        client_name: clientName.trim(),
+        client_phone: clientPhone.trim(),
+        service_id: selectedService.id,
+        date: selectedDate,
+        start_time: selectedTime,
+        notes: clientNotes.trim() || undefined
+      });
+      toast.success('Agendamento confirmado com sucesso!');
       setStep(4);
-    }, 900);
+    } catch (err: any) {
+      const msg = err.response?.data?.error || err.message || 'Falha ao confirmar agendamento. Tente outro horário.';
+      toast.error(msg);
+    } finally {
+      setIsSubmitting(false);
+    }
   };
+
+  const formattedWhatsapp = studioInfo?.whatsapp || '5511999999999';
 
   return (
     <div className="min-h-screen bg-studio-bg dark:bg-studio-darkBg text-studio-text dark:text-champagne-100 flex flex-col justify-between">
@@ -117,7 +128,7 @@ export const PublicBooking: React.FC = () => {
             </div>
             <div>
               <div className="font-serif font-bold text-sm tracking-tight uppercase">
-                Camila Rodrigues
+                {studioInfo?.name || 'Camila Rodrigues'}
               </div>
               <div className="text-[10px] tracking-widest text-gold-600 dark:text-gold-400 font-semibold uppercase">
                 Beauty Studio • Agendamento
@@ -127,7 +138,7 @@ export const PublicBooking: React.FC = () => {
 
           <div className="flex items-center gap-1.5 text-xs text-studio-muted dark:text-champagne-400">
             <MapPin className="w-3.5 h-3.5 text-gold-500" />
-            <span>São Paulo, SP</span>
+            <span>{studioInfo?.address || 'São Paulo, SP'}</span>
           </div>
         </div>
       </header>
@@ -174,40 +185,53 @@ export const PublicBooking: React.FC = () => {
               </p>
             </div>
 
-            <div className="space-y-3 pt-2">
-              {services.map(srv => (
-                <div
-                  key={srv.id}
-                  onClick={() => handleSelectService(srv)}
-                  className="card p-4 hover:border-gold-500 cursor-pointer transition-all hover:shadow-lux flex items-center justify-between gap-4 group"
-                >
-                  <div className="space-y-1 flex-1">
-                    <div className="flex items-center gap-2">
-                      <Sparkles className="w-3.5 h-3.5 text-gold-500" />
-                      <h3 className="font-serif font-bold text-sm text-studio-text dark:text-champagne-100 group-hover:text-gold-600 transition-colors">
-                        {srv.name}
-                      </h3>
+            {isLoadingServices ? (
+              <div className="py-12 flex flex-col items-center justify-center gap-3 text-studio-muted text-xs">
+                <Loader2 className="w-6 h-6 animate-spin text-gold-500" />
+                <span>Carregando procedimentos disponíveis...</span>
+              </div>
+            ) : services.length === 0 ? (
+              <div className="card p-8 text-center text-xs text-studio-muted">
+                Nenhum procedimento disponível para agendamento online no momento.
+              </div>
+            ) : (
+              <div className="space-y-3 pt-2">
+                {services.map(srv => (
+                  <div
+                    key={srv.id}
+                    onClick={() => handleSelectService(srv)}
+                    className="card p-4 hover:border-gold-500 cursor-pointer transition-all hover:shadow-lux flex items-center justify-between gap-4 group"
+                  >
+                    <div className="space-y-1 flex-1">
+                      <div className="flex items-center gap-2">
+                        <Sparkles className="w-3.5 h-3.5 text-gold-500" />
+                        <h3 className="font-serif font-bold text-sm text-studio-text dark:text-champagne-100 group-hover:text-gold-600 transition-colors">
+                          {srv.name}
+                        </h3>
+                      </div>
+                      {srv.description && (
+                        <p className="text-xs text-studio-muted dark:text-champagne-400 leading-snug">
+                          {srv.description}
+                        </p>
+                      )}
+                      <div className="flex items-center gap-3 text-[11px] text-studio-muted pt-1">
+                        <span className="flex items-center gap-1">
+                          <Clock className="w-3 h-3 text-gold-500" />
+                          {srv.duration_minutes} minutos
+                        </span>
+                      </div>
                     </div>
-                    <p className="text-xs text-studio-muted dark:text-champagne-400 leading-snug">
-                      {srv.description}
-                    </p>
-                    <div className="flex items-center gap-3 text-[11px] text-studio-muted pt-1">
-                      <span className="flex items-center gap-1">
-                        <Clock className="w-3 h-3 text-gold-500" />
-                        {srv.durationMinutes} minutos
-                      </span>
-                    </div>
-                  </div>
 
-                  <div className="text-right shrink-0">
-                    <div className="text-base font-bold text-gold-600 dark:text-gold-400">
-                      R$ {(srv.priceCents / 100).toFixed(2)}
+                    <div className="text-right shrink-0">
+                      <div className="text-base font-bold text-gold-600 dark:text-gold-400">
+                        R$ {(srv.price_cents / 100).toFixed(2)}
+                      </div>
+                      <span className="text-[10px] text-studio-muted block">em até 3x</span>
                     </div>
-                    <span className="text-[10px] text-studio-muted block">em até 3x</span>
                   </div>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            )}
           </div>
         )}
 
@@ -251,18 +275,30 @@ export const PublicBooking: React.FC = () => {
                 <Clock className="w-4 h-4 text-gold-500" />
                 Horários Disponíveis no Dia:
               </h3>
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                {availableTimeSlots.map(time => (
-                  <button
-                    key={time}
-                    type="button"
-                    onClick={() => handleSelectSlot(time)}
-                    className="p-3 rounded-xl border border-champagne-300 dark:border-studio-darkBorder hover:border-gold-500 hover:bg-gold-50 dark:hover:bg-gold-950/30 text-xs font-bold text-studio-text dark:text-champagne-200 transition-all text-center"
-                  >
-                    {time}
-                  </button>
-                ))}
-              </div>
+              
+              {isLoadingSlots ? (
+                <div className="py-8 flex flex-col items-center justify-center gap-2 text-studio-muted text-xs">
+                  <Loader2 className="w-5 h-5 animate-spin text-gold-500" />
+                  <span>Buscando horários disponíveis...</span>
+                </div>
+              ) : availableSlots.length === 0 ? (
+                <div className="py-6 text-center text-xs text-studio-muted">
+                  Nenhum horário disponível para esta data. Por favor, escolha outro dia.
+                </div>
+              ) : (
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                  {availableSlots.map(time => (
+                    <button
+                      key={time}
+                      type="button"
+                      onClick={() => handleSelectSlot(time)}
+                      className="p-3 rounded-xl border border-champagne-300 dark:border-studio-darkBorder hover:border-gold-500 hover:bg-gold-50 dark:hover:bg-gold-950/30 text-xs font-bold text-studio-text dark:text-champagne-200 transition-all text-center"
+                    >
+                      {time}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -336,10 +372,10 @@ export const PublicBooking: React.FC = () => {
                   Resumo do Agendamento:
                 </div>
                 <div className="text-studio-muted dark:text-champagne-400">
-                  • <strong>{selectedService.name}</strong> (R$ {(selectedService.priceCents / 100).toFixed(2)})
+                  • <strong>{selectedService.name}</strong> (R$ {(selectedService.price_cents / 100).toFixed(2)})
                 </div>
                 <div className="text-studio-muted dark:text-champagne-400">
-                  • Data: <strong>{new Date(selectedDate).toLocaleDateString('pt-BR')}</strong> às <strong>{selectedTime}</strong>
+                  • Data: <strong>{new Date(selectedDate + 'T00:00:00').toLocaleDateString('pt-BR')}</strong> às <strong>{selectedTime}</strong>
                 </div>
               </div>
 
@@ -366,7 +402,7 @@ export const PublicBooking: React.FC = () => {
                 Agendamento Solicitado com Sucesso!
               </h2>
               <p className="text-xs text-studio-muted dark:text-champagne-400 max-w-md mx-auto">
-                Olá, <strong>{clientName}</strong>! Seu agendamento para <strong>{selectedService?.name}</strong> no dia <strong>{new Date(selectedDate).toLocaleDateString('pt-BR')}</strong> às <strong>{selectedTime}</strong> foi pré-confirmado com sucesso.
+                Olá, <strong>{clientName}</strong>! Seu agendamento para <strong>{selectedService?.name}</strong> no dia <strong>{new Date(selectedDate + 'T00:00:00').toLocaleDateString('pt-BR')}</strong> às <strong>{selectedTime}</strong> foi registrado no sistema.
               </p>
             </div>
 
@@ -385,7 +421,7 @@ export const PublicBooking: React.FC = () => {
 
             <div className="pt-2">
               <a
-                href={`https://wa.me/5511999999999?text=${encodeURIComponent(`Olá Camila! Acabei de fazer meu agendamento pelo site para ${selectedService?.name} no dia ${selectedDate} às ${selectedTime}.`)}`}
+                href={`https://wa.me/${formattedWhatsapp.replace(/\D/g, '')}?text=${encodeURIComponent(`Olá Camila! Acabei de fazer meu agendamento pelo site para ${selectedService?.name} no dia ${selectedDate} às ${selectedTime}.`)}`}
                 target="_blank"
                 rel="noreferrer"
                 className="btn-primary inline-flex items-center gap-2 text-xs py-2.5 px-6 font-bold"
@@ -401,7 +437,7 @@ export const PublicBooking: React.FC = () => {
 
       {/* Footer */}
       <footer className="border-t border-champagne-300 dark:border-studio-darkBorder py-6 text-center text-[11px] text-studio-muted dark:text-champagne-400 bg-white/40 dark:bg-studio-darkCard/40">
-        <p>© 2026 Camila Rodrigues Beauty Studio • Beauty Studio OS 2.0</p>
+        <p>© 2026 {studioInfo?.name || 'Camila Rodrigues Beauty Studio'} • Beauty Studio OS 2.0</p>
         <p className="mt-1 flex items-center justify-center gap-1 text-[10px]">
           <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
           Ambiente Seguro com Criptografia de Ponta a Ponta

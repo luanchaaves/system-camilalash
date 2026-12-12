@@ -222,6 +222,39 @@ router.post('/entries', async (req, res) => {
   }
 });
 
+// PUT /api/finance/entries/:id
+router.put('/entries/:id', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const orgId = req.user.organizationId;
+    const body = req.body;
+
+    const existing = await prisma.financialEntry.findFirst({ where: { id, organization_id: orgId } });
+    if (!existing) return res.status(404).json({ error: 'Entrada não encontrada.' });
+
+    const updated = await prisma.financialEntry.update({
+      where: { id },
+      data: {
+        client_id: body.client_id !== undefined ? body.client_id : undefined,
+        service_id: body.service_id !== undefined ? body.service_id : undefined,
+        description: body.description !== undefined ? body.description : undefined,
+        category: body.category !== undefined ? body.category : undefined,
+        amount_cents: body.amount !== undefined ? Math.round(Number(body.amount) * 100) : (body.amount_cents !== undefined ? Number(body.amount_cents) : undefined),
+        payment_method_id: body.payment_method_id !== undefined ? body.payment_method_id : undefined,
+        date: body.date ? new Date(body.date) : undefined,
+        status: body.status !== undefined ? body.status : undefined,
+        notes: body.notes !== undefined ? body.notes : undefined,
+      },
+    });
+
+    await logAudit(orgId, req.user.userId, req.user.fullName, 'financial_entry', id, 'UPDATE', existing, updated, req);
+
+    res.json(updated);
+  } catch (err) {
+    res.status(500).json({ error: 'Erro ao atualizar entrada financeira.' });
+  }
+});
+
 // DELETE /api/finance/entries/:id
 router.delete('/entries/:id', async (req, res) => {
   try {
@@ -287,6 +320,41 @@ router.post('/expenses', async (req, res) => {
   }
 });
 
+// PUT /api/finance/expenses/:id
+router.put('/expenses/:id', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const orgId = req.user.organizationId;
+    const body = req.body;
+
+    const existing = await prisma.financialExpense.findFirst({ where: { id, organization_id: orgId } });
+    if (!existing) return res.status(404).json({ error: 'Despesa não encontrada.' });
+
+    const updated = await prisma.financialExpense.update({
+      where: { id },
+      data: {
+        category_id: body.category_id !== undefined ? body.category_id : undefined,
+        supplier_id: body.supplier_id !== undefined ? body.supplier_id : undefined,
+        description: body.description !== undefined ? body.description : undefined,
+        amount_cents: body.amount !== undefined ? Math.round(Number(body.amount) * 100) : (body.amount_cents !== undefined ? Number(body.amount_cents) : undefined),
+        payment_method_id: body.payment_method_id !== undefined ? body.payment_method_id : undefined,
+        date: body.date ? new Date(body.date) : undefined,
+        due_date: body.due_date !== undefined ? (body.due_date ? new Date(body.due_date) : null) : undefined,
+        paid_date: body.paid_date !== undefined ? (body.paid_date ? new Date(body.paid_date) : null) : undefined,
+        recurrence: body.recurrence !== undefined ? body.recurrence : undefined,
+        status: body.status !== undefined ? body.status : undefined,
+        notes: body.notes !== undefined ? body.notes : undefined,
+      },
+    });
+
+    await logAudit(orgId, req.user.userId, req.user.fullName, 'financial_expense', id, 'UPDATE', existing, updated, req);
+
+    res.json(updated);
+  } catch (err) {
+    res.status(500).json({ error: 'Erro ao atualizar despesa.' });
+  }
+});
+
 // DELETE /api/finance/expenses/:id
 router.delete('/expenses/:id', async (req, res) => {
   try {
@@ -302,6 +370,132 @@ router.delete('/expenses/:id', async (req, res) => {
     res.json({ message: 'Despesa removida com sucesso.' });
   } catch (err) {
     res.status(500).json({ error: 'Erro ao excluir despesa.' });
+  }
+});
+
+// GET /api/finance/payment-methods
+router.get('/payment-methods', async (req, res) => {
+  try {
+    const orgId = req.user.organizationId;
+    let methods = await prisma.paymentMethod.findMany({
+      where: { organization_id: orgId },
+      orderBy: { name: 'asc' },
+    });
+
+    if (methods.length === 0) {
+      // Seed default payment methods if empty
+      const defaultMethods = [
+        { name: 'PIX Instantâneo', code: 'pix', fee_percentage: 0.0 },
+        { name: 'Cartão de Crédito', code: 'credit_card', fee_percentage: 3.5 },
+        { name: 'Cartão de Débito', code: 'debit_card', fee_percentage: 1.5 },
+        { name: 'Dinheiro (Espécie)', code: 'cash', fee_percentage: 0.0 },
+      ];
+      for (const dm of defaultMethods) {
+        await prisma.paymentMethod.create({
+          data: {
+            organization_id: orgId,
+            name: dm.name,
+            code: dm.code,
+            fee_percentage: dm.fee_percentage,
+            is_active: true,
+          },
+        });
+      }
+      methods = await prisma.paymentMethod.findMany({
+        where: { organization_id: orgId },
+        orderBy: { name: 'asc' },
+      });
+    }
+
+    res.json(methods);
+  } catch (err) {
+    res.status(500).json({ error: 'Erro ao carregar métodos de pagamento.' });
+  }
+});
+
+// POST /api/finance/payment-methods
+router.post('/payment-methods', async (req, res) => {
+  try {
+    const orgId = req.user.organizationId;
+    const { name, code, fee_percentage } = req.body;
+    if (!name) return res.status(400).json({ error: 'Nome do método de pagamento é obrigatório.' });
+
+    const pm = await prisma.paymentMethod.create({
+      data: {
+        organization_id: orgId,
+        name,
+        code: code || name.toLowerCase().replace(/\s+/g, '_'),
+        fee_percentage: Number(fee_percentage) || 0,
+        is_active: true,
+      },
+    });
+
+    res.status(201).json(pm);
+  } catch (err) {
+    res.status(500).json({ error: 'Erro ao criar método de pagamento.' });
+  }
+});
+
+// GET /api/finance/expense-categories
+router.get('/expense-categories', async (req, res) => {
+  try {
+    const orgId = req.user.organizationId;
+    let categories = await prisma.expenseCategory.findMany({
+      where: { organization_id: orgId },
+      orderBy: { name: 'asc' },
+    });
+
+    if (categories.length === 0) {
+      // Seed default expense categories if empty
+      const defaultCats = [
+        { name: 'Materiais & Fios', cost_type: 'VARIABLE' },
+        { name: 'Adesivos & Químicos', cost_type: 'VARIABLE' },
+        { name: 'Aluguel do Espaço', cost_type: 'FIXED' },
+        { name: 'Energia & Água', cost_type: 'FIXED' },
+        { name: 'Marketing & Tráfego Pago', cost_type: 'VARIABLE' },
+        { name: 'Software & Ferramentas', cost_type: 'FIXED' },
+      ];
+      for (const dc of defaultCats) {
+        await prisma.expenseCategory.create({
+          data: {
+            organization_id: orgId,
+            name: dc.name,
+            cost_type: dc.cost_type,
+            is_active: true,
+          },
+        });
+      }
+      categories = await prisma.expenseCategory.findMany({
+        where: { organization_id: orgId },
+        orderBy: { name: 'asc' },
+      });
+    }
+
+    res.json(categories);
+  } catch (err) {
+    res.status(500).json({ error: 'Erro ao carregar categorias de despesas.' });
+  }
+});
+
+// POST /api/finance/expense-categories
+router.post('/expense-categories', async (req, res) => {
+  try {
+    const orgId = req.user.organizationId;
+    const { name, cost_type } = req.body;
+    if (!name) return res.status(400).json({ error: 'Nome da categoria de despesa é obrigatório.' });
+
+    const ec = await prisma.expenseCategory.create({
+      data: {
+        organization_id: orgId,
+        name,
+        cost_type: cost_type || 'VARIABLE',
+        is_active: true,
+      },
+    });
+
+    res.status(201).json(ec);
+  } catch (err) {
+    res.status(500).json({ error: 'Erro ao criar categoria de despesa.' });
   }
 });
 

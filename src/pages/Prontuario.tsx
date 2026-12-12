@@ -12,112 +12,91 @@ import {
   Sparkles,
   ShieldCheck,
   Search,
+  Loader2,
 } from 'lucide-react';
-import { storage } from '../lib/storageAdapter';
-
-interface LashRecord {
-  id: string;
-  client_id: string;
-  client_name: string;
-  mapping_style: string;
-  curve: string;
-  thickness: string;
-  length_range: string;
-  glue_lot: string;
-  allergies: string;
-  consent_signed: boolean;
-  date: string;
-  notes: string;
-}
+import { lashChartService, LashChartRecord } from '../services/lashChart.service';
+import { clientsService } from '../services/clients.service';
+import { Client } from '../types';
+import { toast } from 'sonner';
 
 export const Prontuario: React.FC = () => {
-  const [records, setRecords] = useState<LashRecord[]>([]);
+  const [records, setRecords] = useState<LashChartRecord[]>([]);
+  const [clients, setClients] = useState<Client[]>([]);
+  const [isLoading, setIsLoading] = useState<boolean>(true);
   const [searchTerm, setSearchTerm] = useState('');
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [, setSelectedRecord] = useState<LashRecord | null>(null);
+  const [, setSelectedRecord] = useState<LashChartRecord | null>(null);
 
   // Form state
   const [clientId, setClientId] = useState('');
-  const [mappingStyle, setMappingStyle] = useState('Efeito Gatinho (Cat Eye)');
+  const [mappingStyle, setMappingStyle] = useState('CAT_EYE');
   const [curve, setCurve] = useState('D');
   const [thickness, setThickness] = useState('0.07');
-  const [lengthRange, setLengthRange] = useState('8mm a 13mm');
-  const [glueLot, setGlueLot] = useState('Sobelle Master Elite — L2026-09');
+  const [lengthMin, setLengthMin] = useState(7);
+  const [lengthMax, setLengthMax] = useState(13);
+  const [glueBrand, setGlueBrand] = useState('Sobelle Master Elite');
+  const [glueLot, setGlueLot] = useState('L2026-09');
   const [allergies, setAllergies] = useState('Nenhuma alergia relatada');
   const [notes, setNotes] = useState('');
   const [consentSigned, setConsentSigned] = useState(true);
 
-  const clients = storage.getClients();
+  const loadData = async () => {
+    setIsLoading(true);
+    try {
+      const [chartsData, clientsData] = await Promise.all([
+        lashChartService.getAll(),
+        clientsService.getAll(),
+      ]);
+      setRecords(chartsData);
+      setClients(clientsData);
+    } catch (err: any) {
+      toast.error(err.message || 'Erro ao carregar prontuários.');
+    } finally {
+      setIsLoading(false);
+    }
+  };
 
   useEffect(() => {
-    // Carregar registros do storage/API
-    const initialRecords: LashRecord[] = [
-      {
-        id: 'rec_01',
-        client_id: 'cl_demo_01',
-        client_name: 'Camila Rodrigues (Exemplo)',
-        mapping_style: 'Efeito Boneca (Doll Eye)',
-        curve: 'D',
-        thickness: '0.07',
-        length_range: '8mm a 12mm',
-        glue_lot: 'Sobelle Elite L2026-08',
-        allergies: 'Sensibilidade leve a vapores fortes',
-        consent_signed: true,
-        date: new Date().toLocaleDateString('pt-BR'),
-        notes: 'Cliente prefere cantos internos bem suaves.',
-      },
-    ];
-
-    const saved = localStorage.getItem('camilalash_lash_charts');
-    if (saved) {
-      try {
-        setRecords(JSON.parse(saved));
-      } catch {
-        setRecords(initialRecords);
-      }
-    } else {
-      setRecords(initialRecords);
-    }
+    loadData();
   }, []);
 
-  const handleSave = (e: React.FormEvent) => {
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    const client = clients.find((c) => c.id === clientId);
-    if (!client) {
-      alert('Por favor, selecione uma cliente cadastrada.');
+    if (!clientId) {
+      toast.error('Por favor, selecione uma cliente cadastrada.');
       return;
     }
 
-    const newRecord: LashRecord = {
-      id: 'rec_' + Date.now(),
-      client_id: client.id,
-      client_name: client.full_name,
-      mapping_style: mappingStyle,
-      curve,
-      thickness,
-      length_range: lengthRange,
-      glue_lot: glueLot,
-      allergies,
-      consent_signed: consentSigned,
-      date: new Date().toLocaleDateString('pt-BR'),
-      notes,
-    };
+    try {
+      const newChart = await lashChartService.create({
+        client_id: clientId,
+        mapping_style: mappingStyle,
+        curve,
+        thickness,
+        length_min_mm: Number(lengthMin),
+        length_max_mm: Number(lengthMax),
+        glue_brand: glueBrand,
+        glue_lot: glueLot,
+        reported_allergies: allergies,
+        consent_signed: consentSigned,
+        notes,
+      });
 
-    const updated = [newRecord, ...records];
-    setRecords(updated);
-    localStorage.setItem('camilalash_lash_charts', JSON.stringify(updated));
-
-    // Reset and close
-    setIsModalOpen(false);
-    setClientId('');
-    setNotes('');
+      toast.success('Prontuário estético salvo com sucesso!');
+      setRecords([newChart, ...records]);
+      setIsModalOpen(false);
+      setClientId('');
+      setNotes('');
+    } catch (err: any) {
+      toast.error(err.message || 'Erro ao salvar ficha técnica.');
+    }
   };
 
   const filtered = records.filter(
     (r) =>
-      r.client_name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      r.mapping_style.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      r.curve.toLowerCase().includes(searchTerm.toLowerCase())
+      r.client?.full_name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      r.mapping_style?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      r.curve?.toLowerCase().includes(searchTerm.toLowerCase())
   );
 
   return (
@@ -155,73 +134,89 @@ export const Prontuario: React.FC = () => {
         />
       </div>
 
-      {/* Grid of Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-        {filtered.map((record) => (
-          <div
-            key={record.id}
-            className="p-5 rounded-2xl border border-champagne-300 dark:border-studio-darkBorder bg-white dark:bg-studio-darkCard shadow-xs hover:shadow-lux transition-all flex flex-col justify-between"
-          >
-            <div className="space-y-4">
-              <div className="flex items-start justify-between">
-                <div>
-                  <h3 className="font-bold text-base text-studio-text dark:text-champagne-100 flex items-center gap-2">
-                    <User className="w-4 h-4 text-gold-600" />
-                    {record.client_name}
-                  </h3>
-                  <span className="text-xs text-studio-muted dark:text-champagne-400">Data: {record.date}</span>
+      {/* Loading state */}
+      {isLoading ? (
+        <div className="p-12 text-center text-studio-muted flex flex-col items-center justify-center gap-3">
+          <Loader2 className="w-8 h-8 animate-spin text-gold-500" />
+          <p className="text-sm font-medium">Carregando prontuários estéticos do banco de dados...</p>
+        </div>
+      ) : (
+        /* Grid of Cards */
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          {filtered.map((record) => (
+            <div
+              key={record.id}
+              className="p-5 rounded-2xl border border-champagne-300 dark:border-studio-darkBorder bg-white dark:bg-studio-darkCard shadow-xs hover:shadow-lux transition-all flex flex-col justify-between"
+            >
+              <div className="space-y-4">
+                <div className="flex items-start justify-between">
+                  <div>
+                    <h3 className="font-bold text-base text-studio-text dark:text-champagne-100 flex items-center gap-2">
+                      <User className="w-4 h-4 text-gold-600" />
+                      {record.client?.full_name || 'Cliente'}
+                    </h3>
+                    <span className="text-xs text-studio-muted dark:text-champagne-400">
+                      Data: {new Date(record.created_at).toLocaleDateString('pt-BR')}
+                    </span>
+                  </div>
+                  <span className="px-2.5 py-1 rounded-full text-xs font-semibold bg-gold-500/10 text-gold-700 dark:text-gold-300 border border-gold-500/20">
+                    {record.mapping_style}
+                  </span>
                 </div>
-                <span className="px-2.5 py-1 rounded-full text-xs font-semibold bg-gold-500/10 text-gold-700 dark:text-gold-300 border border-gold-500/20">
-                  {record.mapping_style}
-                </span>
+
+                {/* Specs Grid */}
+                <div className="grid grid-cols-3 gap-2 p-3 rounded-xl bg-champagne-50 dark:bg-studio-darkBg border border-champagne-200 dark:border-studio-darkBorder text-center">
+                  <div>
+                    <span className="text-[10px] text-studio-muted block uppercase">Curvatura</span>
+                    <span className="text-xs font-bold text-studio-text dark:text-champagne-100">{record.curve}</span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] text-studio-muted block uppercase">Espessura</span>
+                    <span className="text-xs font-bold text-studio-text dark:text-champagne-100">{record.thickness}</span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] text-studio-muted block uppercase">Tamanhos</span>
+                    <span className="text-xs font-bold text-studio-text dark:text-champagne-100">
+                      {record.length_min_mm}mm - {record.length_max_mm}mm
+                    </span>
+                  </div>
+                </div>
+
+                <div className="text-xs space-y-1 text-studio-muted dark:text-champagne-300">
+                  <p>
+                    <strong>Cola / Lote:</strong> {record.glue_brand || 'Sobelle'} — {record.glue_lot || 'L2026-09'}
+                  </p>
+                  <p>
+                    <strong>Alergias:</strong> {record.reported_allergies || 'Nenhuma'}
+                  </p>
+                  {record.notes && <p className="italic text-studio-text/80 dark:text-champagne-200">"{record.notes}"</p>}
+                </div>
               </div>
 
-              {/* Specs Grid */}
-              <div className="grid grid-cols-3 gap-2 p-3 rounded-xl bg-champagne-50 dark:bg-studio-darkBg border border-champagne-200 dark:border-studio-darkBorder text-center">
-                <div>
-                  <span className="text-[10px] text-studio-muted block uppercase">Curvatura</span>
-                  <span className="text-xs font-bold text-studio-text dark:text-champagne-100">{record.curve}</span>
+              <div className="mt-4 pt-3 border-t border-champagne-200 dark:border-studio-darkBorder flex items-center justify-between">
+                <div className="flex items-center gap-1.5 text-xs text-emerald-600 font-semibold">
+                  <CheckCircle2 className="w-4 h-4" />
+                  <span>{record.consent_signed ? 'Termo Assinado' : 'Pendente'}</span>
                 </div>
-                <div>
-                  <span className="text-[10px] text-studio-muted block uppercase">Espessura</span>
-                  <span className="text-xs font-bold text-studio-text dark:text-champagne-100">{record.thickness}</span>
-                </div>
-                <div>
-                  <span className="text-[10px] text-studio-muted block uppercase">Tamanhos</span>
-                  <span className="text-xs font-bold text-studio-text dark:text-champagne-100">{record.length_range}</span>
-                </div>
-              </div>
-
-              <div className="text-xs space-y-1 text-studio-muted dark:text-champagne-300">
-                <p><strong>Cola / Lote:</strong> {record.glue_lot}</p>
-                <p><strong>Alergias:</strong> {record.allergies}</p>
-                {record.notes && <p className="italic text-studio-text/80 dark:text-champagne-200">"{record.notes}"</p>}
+                <button
+                  onClick={() => setSelectedRecord(record)}
+                  className="text-xs font-bold text-gold-600 hover:text-gold-700 hover:underline"
+                >
+                  Ver Detalhes
+                </button>
               </div>
             </div>
+          ))}
 
-            <div className="mt-4 pt-3 border-t border-champagne-200 dark:border-studio-darkBorder flex items-center justify-between">
-              <div className="flex items-center gap-1.5 text-xs text-emerald-600 font-semibold">
-                <CheckCircle2 className="w-4 h-4" />
-                <span>Termo Assinado</span>
-              </div>
-              <button
-                onClick={() => setSelectedRecord(record)}
-                className="text-xs font-bold text-gold-600 hover:text-gold-700 hover:underline"
-              >
-                Ver Detalhes
-              </button>
+          {filtered.length === 0 && (
+            <div className="col-span-full p-12 text-center rounded-2xl border border-dashed border-champagne-300 dark:border-studio-darkBorder text-studio-muted">
+              <Sparkles className="w-8 h-8 mx-auto text-gold-500 mb-2" />
+              <p className="font-semibold text-studio-text dark:text-champagne-100">Nenhum prontuário registrado</p>
+              <p className="text-xs mt-1">Clique em "Nova Ficha Técnica" para registrar a anamnese de uma cliente.</p>
             </div>
-          </div>
-        ))}
-
-        {filtered.length === 0 && (
-          <div className="col-span-full p-12 text-center rounded-2xl border border-dashed border-champagne-300 dark:border-studio-darkBorder text-studio-muted">
-            <Sparkles className="w-8 h-8 mx-auto text-gold-500 mb-2" />
-            <p className="font-semibold text-studio-text dark:text-champagne-100">Nenhum prontuário encontrado</p>
-            <p className="text-xs mt-1">Clique em "Nova Ficha Técnica" para registrar o visagismo da cliente.</p>
-          </div>
-        )}
-      </div>
+          )}
+        </div>
+      )}
 
       {/* Modal Nova Ficha */}
       {isModalOpen && (
@@ -246,7 +241,7 @@ export const Prontuario: React.FC = () => {
                   <option value="">Selecione a cliente...</option>
                   {clients.map((c) => (
                     <option key={c.id} value={c.id}>
-                      {c.full_name} ({c.phone})
+                      {c.full_name} ({c.whatsapp || c.phone})
                     </option>
                   ))}
                 </select>
@@ -262,12 +257,12 @@ export const Prontuario: React.FC = () => {
                     onChange={(e) => setMappingStyle(e.target.value)}
                     className="w-full px-3 py-2 rounded-xl border border-champagne-300 dark:border-studio-darkBorder bg-champagne-50/50 dark:bg-studio-darkBg text-sm text-studio-text dark:text-champagne-100"
                   >
-                    <option value="Efeito Gatinho (Cat Eye)">Efeito Gatinho (Cat Eye)</option>
-                    <option value="Efeito Boneca (Doll Eye)">Efeito Boneca (Doll Eye)</option>
-                    <option value="Efeito Esquilo (Squirrel)">Efeito Esquilo (Squirrel)</option>
-                    <option value="Efeito Natural (Natural Lash)">Efeito Natural (Natural Lash)</option>
-                    <option value="Efeito Fox Eyes">Efeito Fox Eyes</option>
-                    <option value="Wispy / Kim Kardashian">Wispy / Kim Kardashian</option>
+                    <option value="CAT_EYE">Efeito Gatinho (Cat Eye)</option>
+                    <option value="DOLL">Efeito Boneca (Doll Eye)</option>
+                    <option value="SQUIRREL">Efeito Esquilo (Squirrel)</option>
+                    <option value="NATURAL">Efeito Natural (Natural Lash)</option>
+                    <option value="FOXY">Efeito Fox Eyes</option>
+                    <option value="WISPY">Wispy / Kim Kardashian</option>
                   </select>
                 </div>
 
@@ -289,7 +284,7 @@ export const Prontuario: React.FC = () => {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-3 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-studio-text dark:text-champagne-200 mb-1">
                     Espessura
@@ -298,36 +293,66 @@ export const Prontuario: React.FC = () => {
                     type="text"
                     value={thickness}
                     onChange={(e) => setThickness(e.target.value)}
-                    placeholder="Ex: 0.05, 0.07, 0.10"
+                    placeholder="Ex: 0.05, 0.07"
                     className="w-full px-3 py-2 rounded-xl border border-champagne-300 dark:border-studio-darkBorder bg-champagne-50/50 dark:bg-studio-darkBg text-sm text-studio-text dark:text-champagne-100"
                   />
                 </div>
 
                 <div>
                   <label className="block text-xs font-semibold text-studio-text dark:text-champagne-200 mb-1">
-                    Faixa de Tamanhos
+                    Tam. Mínimo (mm)
                   </label>
                   <input
-                    type="text"
-                    value={lengthRange}
-                    onChange={(e) => setLengthRange(e.target.value)}
-                    placeholder="Ex: 7mm a 13mm"
+                    type="number"
+                    value={lengthMin}
+                    onChange={(e) => setLengthMin(Number(e.target.value))}
+                    min={5}
+                    max={15}
+                    className="w-full px-3 py-2 rounded-xl border border-champagne-300 dark:border-studio-darkBorder bg-champagne-50/50 dark:bg-studio-darkBg text-sm text-studio-text dark:text-champagne-100"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-studio-text dark:text-champagne-200 mb-1">
+                    Tam. Máximo (mm)
+                  </label>
+                  <input
+                    type="number"
+                    value={lengthMax}
+                    onChange={(e) => setLengthMax(Number(e.target.value))}
+                    min={8}
+                    max={20}
                     className="w-full px-3 py-2 rounded-xl border border-champagne-300 dark:border-studio-darkBorder bg-champagne-50/50 dark:bg-studio-darkBg text-sm text-studio-text dark:text-champagne-100"
                   />
                 </div>
               </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-studio-text dark:text-champagne-200 mb-1">
-                  Adesivo / Cola e Lote Utilizado
-                </label>
-                <input
-                  type="text"
-                  value={glueLot}
-                  onChange={(e) => setGlueLot(e.target.value)}
-                  placeholder="Ex: Sobelle Master Elite 3ml - Lote 2026-09"
-                  className="w-full px-3 py-2 rounded-xl border border-champagne-300 dark:border-studio-darkBorder bg-champagne-50/50 dark:bg-studio-darkBg text-sm text-studio-text dark:text-champagne-100"
-                />
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-studio-text dark:text-champagne-200 mb-1">
+                    Marca da Cola / Adesivo
+                  </label>
+                  <input
+                    type="text"
+                    value={glueBrand}
+                    onChange={(e) => setGlueBrand(e.target.value)}
+                    placeholder="Ex: Sobelle Master Elite"
+                    className="w-full px-3 py-2 rounded-xl border border-champagne-300 dark:border-studio-darkBorder bg-champagne-50/50 dark:bg-studio-darkBg text-sm text-studio-text dark:text-champagne-100"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-studio-text dark:text-champagne-200 mb-1">
+                    Lote
+                  </label>
+                  <input
+                    type="text"
+                    value={glueLot}
+                    onChange={(e) => setGlueLot(e.target.value)}
+                    placeholder="Ex: L2026-09"
+                    className="w-full px-3 py-2 rounded-xl border border-champagne-300 dark:border-studio-darkBorder bg-champagne-50/50 dark:bg-studio-darkBg text-sm text-studio-text dark:text-champagne-100"
+                  />
+                </div>
               </div>
 
               <div>

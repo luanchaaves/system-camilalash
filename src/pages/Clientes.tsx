@@ -18,10 +18,10 @@ import {
   Eye,
   History,
 } from 'lucide-react';
-import { storage } from '../lib/storageAdapter';
 import { Client, Appointment } from '../types';
 import { formatBRL, formatDate, formatPhoneNumber, getWhatsAppLink } from '../utils/formatters';
 import { clientsService, ClientDTO } from '../services/clients.service';
+import { appointmentsService } from '../services/appointments.service';
 import { exportToCSV, exportClientsPDF } from '../utils/exportUtils';
 import { Button } from '../components/common/Button';
 import { Input } from '../components/common/Input';
@@ -64,9 +64,12 @@ export const Clientes: React.FC = () => {
 
   const loadData = async () => {
     try {
-      const data = await clientsService.getAll();
-      setClients(data);
-      setAppointments(storage.getAppointments());
+      const [cliData, appData] = await Promise.all([
+        clientsService.getAll().catch(() => []),
+        appointmentsService.getAll().catch(() => []),
+      ]);
+      setClients(cliData);
+      setAppointments(appData);
     } catch (err: unknown) {
       toast.error((err as Error).message);
     }

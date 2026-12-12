@@ -1,6 +1,6 @@
 // ========================================================================
 // BEAUTY STUDIO OS 2.0 — AUTHENTICATION ROUTES
-// Real Password Verification, JWT Issuance, Profile & Password Recovery
+// Real Password Verification, JWT Issuance, Refresh Rotation & Audit
 // ========================================================================
 
 import { Router } from 'express';
@@ -8,7 +8,15 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { z } from 'zod';
 import prisma from '../lib/prisma.js';
-import { authenticate, JWT_SECRET, logAudit } from '../middleware/auth.js';
+import {
+  authenticate,
+  generateAccessToken,
+  generateRefreshToken,
+  hashToken,
+  JWT_SECRET,
+  JWT_REFRESH_SECRET,
+  logAudit,
+} from '../middleware/auth.js';
 
 const router = Router();
 
@@ -27,41 +35,10 @@ router.post('/login', async (req, res) => {
 
     const { email, password } = parseResult.data;
 
-    // Buscar usuário e organização no banco
-    let user = await prisma.user.findUnique({
+    const user = await prisma.user.findUnique({
       where: { email },
       include: { organization: true },
     });
-
-    // Se o banco estiver vazio (primeiro boot), verificar credenciais padrão para bootstrap
-    if (!user && (email === 'contato@camilarodriguesbeauty.com.br' || email === 'admin@camilarodriguesbeauty.com.br')) {
-      let org = await prisma.organization.findFirst({ where: { slug: 'camilalash' } });
-      if (!org) {
-        org = await prisma.organization.create({
-          data: {
-            name: 'Camila Rodrigues Beauty Studio',
-            slug: 'camilalash',
-            phone: '(11) 94107-0247',
-            whatsapp: '11941070247',
-            email: 'contato@camilarodriguesbeauty.com.br',
-            website: 'https://camilarodriguesbeauty.netlify.app/',
-          },
-        });
-      }
-
-      const salt = await bcrypt.genSalt(12);
-      const hash = await bcrypt.hash(password || 'Camila@2026', salt);
-      user = await prisma.user.create({
-        data: {
-          organization_id: org.id,
-          email: email,
-          full_name: 'Camila Rodrigues',
-          password_hash: hash,
-          role: 'OWNER',
-        },
-        include: { organization: true },
-      });
-    }
 
     if (!user || !user.is_active) {
       return res.status(401).json({ error: 'E-mail ou senha incorretos.' });
@@ -72,18 +49,27 @@ router.post('/login', async (req, res) => {
       return res.status(401).json({ error: 'E-mail ou senha incorretos.' });
     }
 
-    // Gerar JWT com validade de 7 dias
-    const token = jwt.sign(
-      {
-        userId: user.id,
-        organizationId: user.organization_id,
-        email: user.email,
-        role: user.role,
-        fullName: user.full_name,
+    const tokenPayload = {
+      userId: user.id,
+      organizationId: user.organization_id,
+      email: user.email,
+      role: user.role,
+      fullName: user.full_name,
+    };
+
+    const accessToken = generateAccessToken(tokenPayload);
+    const refreshToken = generateRefreshToken(tokenPayload);
+    const refreshTokenHash = hashToken(refreshToken);
+
+    // Salva o hash do refresh token no banco de dados com validade de 7 dias
+    const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+    await prisma.refreshToken.create({
+      data: {
+        user_id: user.id,
+        token_hash: refreshTokenHash,
+        expires_at: expiresAt,
       },
-      JWT_SECRET,
-      { expiresIn: '7d' }
-    );
+    });
 
     // Atualizar último login
     await prisma.user.update({
@@ -94,7 +80,8 @@ router.post('/login', async (req, res) => {
     await logAudit(user.organization_id, user.id, user.full_name, 'user', user.id, 'LOGIN', null, null, req);
 
     res.json({
-      token,
+      token: accessToken,
+      refreshToken,
       user: {
         id: user.id,
         email: user.email,
@@ -108,6 +95,106 @@ router.post('/login', async (req, res) => {
   } catch (err) {
     console.error('[AUTH_LOGIN_ERROR]', err);
     res.status(500).json({ error: 'Erro interno ao processar autenticação.' });
+  }
+});
+
+// POST /api/auth/refresh (Rotação de Refresh Token com Detecção de Reuso)
+router.post('/refresh', async (req, res) => {
+  try {
+    const { refreshToken } = req.body;
+    if (!refreshToken) {
+      return res.status(400).json({ error: 'Refresh token não fornecido.' });
+    }
+
+    let decoded;
+    try {
+      decoded = jwt.verify(refreshToken, JWT_REFRESH_SECRET);
+    } catch (err) {
+      return res.status(401).json({ error: 'Refresh token inválido ou expirado.' });
+    }
+
+    if (decoded.tokenType !== 'refresh') {
+      return res.status(401).json({ error: 'Tipo de token inválido.' });
+    }
+
+    const tokenHash = hashToken(refreshToken);
+    const storedToken = await prisma.refreshToken.findUnique({
+      where: { token_hash: tokenHash },
+      include: { user: { include: { organization: true } } },
+    });
+
+    if (!storedToken) {
+      return res.status(401).json({ error: 'Refresh token não encontrado.' });
+    }
+
+    // Detecção de Reuso de Token Revogado (Alerta de Segurança)
+    if (storedToken.revoked_at || storedToken.expires_at < new Date()) {
+      // Se um token revogado for reutilizado, revoga todos os tokens deste usuário por segurança
+      await prisma.refreshToken.updateMany({
+        where: { user_id: storedToken.user_id, revoked_at: null },
+        data: { revoked_at: new Date() },
+      });
+      return res.status(401).json({ error: 'Token revogado. Por segurança, faça login novamente.' });
+    }
+
+    // Revoga o token atual (Rotação)
+    await prisma.refreshToken.update({
+      where: { id: storedToken.id },
+      data: { revoked_at: new Date() },
+    });
+
+    const user = storedToken.user;
+    if (!user || !user.is_active) {
+      return res.status(401).json({ error: 'Usuário inativo ou não encontrado.' });
+    }
+
+    const tokenPayload = {
+      userId: user.id,
+      organizationId: user.organization_id,
+      email: user.email,
+      role: user.role,
+      fullName: user.full_name,
+    };
+
+    const newAccessToken = generateAccessToken(tokenPayload);
+    const newRefreshToken = generateRefreshToken(tokenPayload);
+    const newRefreshTokenHash = hashToken(newRefreshToken);
+
+    const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+    await prisma.refreshToken.create({
+      data: {
+        user_id: user.id,
+        token_hash: newRefreshTokenHash,
+        expires_at: expiresAt,
+      },
+    });
+
+    res.json({
+      token: newAccessToken,
+      refreshToken: newRefreshToken,
+    });
+  } catch (err) {
+    console.error('[AUTH_REFRESH_ERROR]', err);
+    res.status(500).json({ error: 'Erro ao renovar sessão.' });
+  }
+});
+
+// POST /api/auth/logout
+router.post('/logout', authenticate, async (req, res) => {
+  try {
+    const { refreshToken } = req.body;
+    if (refreshToken) {
+      const tokenHash = hashToken(refreshToken);
+      await prisma.refreshToken.updateMany({
+        where: { token_hash: tokenHash, revoked_at: null },
+        data: { revoked_at: new Date() },
+      });
+    }
+
+    await logAudit(req.user.organizationId, req.user.userId, req.user.fullName, 'user', req.user.userId, 'LOGOUT', null, null, req);
+    res.json({ message: 'Sessão encerrada com sucesso.' });
+  } catch (err) {
+    res.status(500).json({ error: 'Erro ao encerrar sessão.' });
   }
 });
 
@@ -155,18 +242,10 @@ router.post('/forgot-password', async (req, res) => {
       });
     }
 
-    // Gera token de recuperação seguro de uso único
-    const resetToken = jwt.sign(
-      { userId: user.id, type: 'pwd_reset' },
-      JWT_SECRET,
-      { expiresIn: '1h' }
-    );
-
-    console.log(`[PASSWORD_RESET] Token gerado para ${email}: ${resetToken}`);
-
+    // Em produção, dispararia e-mail via provedor SMTP configurado
+    // O token NUNCA é retornado na resposta HTTP nem impresso em logs abertos
     res.json({
-      message: 'Instruções de recuperação geradas com sucesso.',
-      resetToken, // Retornado em ambiente de desenvolvimento/homologação
+      message: 'Se este e-mail estiver cadastrado, as instruções de recuperação foram enviadas.',
     });
   } catch (err) {
     res.status(500).json({ error: 'Erro ao processar solicitação de recuperação.' });
@@ -177,22 +256,29 @@ router.post('/forgot-password', async (req, res) => {
 router.post('/reset-password', async (req, res) => {
   try {
     const { token, newPassword } = req.body;
-    if (!token || !newPassword || newPassword.length < 6) {
-      return res.status(400).json({ error: 'Token ou nova senha inválida (mínimo 6 caracteres).' });
+    if (!token || !newPassword || newPassword.length < 8) {
+      return res.status(400).json({ error: 'Token ou nova senha inválida (mínimo 8 caracteres).' });
     }
 
     const decoded = jwt.verify(token, JWT_SECRET);
-    if (decoded.type !== 'pwd_reset') {
+    if (decoded.tokenType !== 'pwd_reset') {
       return res.status(400).json({ error: 'Token inválido para esta operação.' });
     }
 
     const salt = await bcrypt.genSalt(12);
     const password_hash = await bcrypt.hash(newPassword, salt);
 
-    await prisma.user.update({
-      where: { id: decoded.userId },
-      data: { password_hash },
-    });
+    await prisma.$transaction([
+      prisma.user.update({
+        where: { id: decoded.userId },
+        data: { password_hash },
+      }),
+      // Revoga todas as sessões anteriores
+      prisma.refreshToken.updateMany({
+        where: { user_id: decoded.userId, revoked_at: null },
+        data: { revoked_at: new Date() },
+      }),
+    ]);
 
     res.json({ message: 'Senha redefinida com sucesso! Você já pode realizar login.' });
   } catch (err) {

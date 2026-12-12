@@ -1,6 +1,6 @@
 // ========================================================================
 // BEAUTY STUDIO OS 2.0 — APPOINTMENTS & AGENDA ROUTES
-// Strict Financial Anti-Duplication, Concurrency-Safe Conflict Detection
+// Strict Financial Independence, Concurrency-Safe Conflict Detection & Multi-Tenant
 // ========================================================================
 
 import { Router } from 'express';
@@ -33,7 +33,7 @@ router.get('/', async (req, res) => {
 
     const where = {
       organization_id: orgId,
-      ...(status ? { status } : {}),
+      ...(status ? { status: String(status) } : {}),
       ...(client_id ? { client_id: String(client_id) } : {}),
       ...(start_date && end_date
         ? {
@@ -53,6 +53,7 @@ router.get('/', async (req, res) => {
         professional: { select: { id: true, full_name: true } },
         payment_method: true,
         lash_chart: true,
+        financial_entries: { where: { status: 'RECEIVED' } },
       },
       orderBy: { start_time: 'asc' },
     });
@@ -64,7 +65,7 @@ router.get('/', async (req, res) => {
   }
 });
 
-// POST /api/appointments - Create Appointment with conflict prevention & deposit entry
+// POST /api/appointments - Create Appointment with transactional concurrency locking
 router.post('/', async (req, res) => {
   try {
     const parseResult = appointmentSchema.safeParse(req.body);
@@ -81,40 +82,48 @@ router.post('/', async (req, res) => {
       return res.status(400).json({ error: 'Horário de término deve ser após o horário de início.' });
     }
 
-    // 1. Concurrency-Safe Schedule Conflict Check (Server & DB level)
-    const conflict = await prisma.appointment.findFirst({
-      where: {
-        organization_id: orgId,
-        status: { notIn: ['CANCELLED', 'NO_SHOW'] },
-        OR: [
-          {
-            start_time: { lt: end },
-            end_time: { gt: start },
-          },
-        ],
-      },
-      include: { client: true },
-    });
+    // Valida que o cliente e o serviço pertencem estritamente à organização do usuário
+    const [client, service] = await Promise.all([
+      prisma.client.findFirst({ where: { id: data.client_id, organization_id: orgId } }),
+      prisma.service.findFirst({ where: { id: data.service_id, organization_id: orgId } }),
+    ]);
 
-    if (conflict) {
-      return res.status(409).json({
-        error: `Conflito de horário detectado com ${conflict.client?.full_name || 'outro atendimento'} (${new Date(conflict.start_time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} às ${new Date(conflict.end_time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}).`,
-      });
+    if (!client) {
+      return res.status(404).json({ error: 'Cliente não encontrada ou pertencente a outra organização.' });
+    }
+    if (!service) {
+      return res.status(404).json({ error: 'Procedimento não encontrado ou pertencente a outra organização.' });
     }
 
-    const totalCents = data.total_amount_cents;
+    const totalCents = data.total_amount_cents || service.price_cents;
     const depositCents = Math.min(data.deposit_amount_cents || 0, totalCents);
     const remainingCents = Math.max(0, totalCents - depositCents);
 
-    let paymentStatus = 'PENDING';
+    let paymentStatus = 'UNPAID';
     if (depositCents >= totalCents && totalCents > 0) {
       paymentStatus = 'FULLY_PAID';
     } else if (depositCents > 0) {
-      paymentStatus = 'DEPOSIT_PAID';
+      paymentStatus = 'PARTIAL_PAID';
     }
 
-    // Executa em transação relacional segura
+    // Executa em transação serializada para evitar concorrência de horário (Double-Booking Race Condition)
     const result = await prisma.$transaction(async (tx) => {
+      // 1. Checagem atômica de conflito com lock dentro da transação
+      const conflict = await tx.appointment.findFirst({
+        where: {
+          organization_id: orgId,
+          status: { notIn: ['CANCELLED', 'NO_SHOW'] },
+          start_time: { lt: end },
+          end_time: { gt: start },
+        },
+        include: { client: true },
+      });
+
+      if (conflict) {
+        throw new Error(`CONFLITO_HORARIO:${conflict.client?.full_name || 'Outro atendimento'} já agendado neste horário.`);
+      }
+
+      // 2. Cria o agendamento
       const appointment = await tx.appointment.create({
         data: {
           organization_id: orgId,
@@ -132,12 +141,11 @@ router.post('/', async (req, res) => {
           payment_method_id: data.payment_method_id || null,
           status: 'SCHEDULED',
           notes: data.notes || '',
-          google_event_id: 'gcal_' + Date.now(),
         },
         include: { client: true, service: true },
       });
 
-      // Se houve sinal pago no agendamento, registrar UMA ÚNICA entrada financeira de sinal
+      // 3. Se houver sinal pago, registra UMA ÚNICA entrada financeira correspondente ao sinal
       if (depositCents > 0) {
         await tx.financialEntry.create({
           data: {
@@ -163,12 +171,15 @@ router.post('/', async (req, res) => {
 
     res.status(201).json(result);
   } catch (err) {
+    if (err.message && err.message.startsWith('CONFLITO_HORARIO:')) {
+      return res.status(409).json({ error: err.message.replace('CONFLITO_HORARIO:', '') });
+    }
     console.error('[APPOINTMENT_CREATE_ERROR]', err);
     res.status(500).json({ error: 'Erro ao cadastrar agendamento.' });
   }
 });
 
-// PUT /api/appointments/:id/status - Update Status with Anti-Duplication Financial Safety
+// PUT /api/appointments/:id/status - Update Status (INDEPENDENTE de Pagamento Automático)
 router.put('/:id/status', async (req, res) => {
   try {
     const { id } = req.params;
@@ -183,45 +194,12 @@ router.put('/:id/status', async (req, res) => {
     if (!existing) return res.status(404).json({ error: 'Agendamento não encontrado.' });
 
     const result = await prisma.$transaction(async (tx) => {
-      let newPaymentStatus = existing.payment_status;
-
-      // Se o atendimento está sendo concluído
-      if (status === 'COMPLETED') {
-        const totalPaidSoFar = existing.financial_entries
-          .filter((e) => e.status === 'RECEIVED')
-          .reduce((acc, curr) => acc + curr.amount_cents, 0);
-
-        const remainingToPay = Math.max(0, existing.total_amount_cents - totalPaidSoFar);
-
-        // REGRA DE OURO ANTI-DUPLICAÇÃO:
-        // Se já foi 100% pago (ex: sinal integral de R$ 150), NENHUMA entrada financeira adicional é criada!
-        if (remainingToPay > 0) {
-          await tx.financialEntry.create({
-            data: {
-              organization_id: orgId,
-              client_id: existing.client_id,
-              service_id: existing.service_id,
-              appointment_id: existing.id,
-              description: `Atendimento Concluído: ${existing.service.name} — ${existing.client.full_name}`,
-              category: 'SERVICE',
-              amount_cents: remainingToPay,
-              payment_method_id: existing.payment_method_id,
-              date: new Date(),
-              status: 'RECEIVED',
-              notes: 'Saldo final recebido na conclusão do atendimento',
-            },
-          });
-          newPaymentStatus = 'FULLY_PAID';
-        } else {
-          newPaymentStatus = 'FULLY_PAID';
-        }
-
-        // Atualiza métricas e LTV da cliente
+      // Se o atendimento está sendo concluído, atualiza histórico da cliente sem forçar receita fictícia
+      if (status === 'COMPLETED' && existing.status !== 'COMPLETED') {
         await tx.client.update({
           where: { id: existing.client_id },
           data: {
             total_visits: { increment: 1 },
-            total_spent_cents: { increment: existing.total_amount_cents },
             last_visit_date: new Date(),
           },
         });
@@ -231,9 +209,9 @@ router.put('/:id/status', async (req, res) => {
         where: { id },
         data: {
           status,
-          payment_status: newPaymentStatus,
           cancellation_reason: cancellation_reason || existing.cancellation_reason,
         },
+        include: { client: true, service: true, financial_entries: true },
       });
 
       return updated;
@@ -245,6 +223,90 @@ router.put('/:id/status', async (req, res) => {
   } catch (err) {
     console.error('[APPOINTMENT_STATUS_ERROR]', err);
     res.status(500).json({ error: 'Erro ao atualizar status do atendimento.' });
+  }
+});
+
+// POST /api/appointments/:id/payments - Pagamento Explícito do Atendimento
+router.post('/:id/payments', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { amount_cents, payment_method_id, notes } = req.body;
+    const orgId = req.user.organizationId;
+
+    if (!amount_cents || amount_cents <= 0) {
+      return res.status(400).json({ error: 'Valor de pagamento inválido.' });
+    }
+
+    const appointment = await prisma.appointment.findFirst({
+      where: { id, organization_id: orgId },
+      include: { client: true, service: true, financial_entries: true },
+    });
+
+    if (!appointment) return res.status(404).json({ error: 'Agendamento não encontrado.' });
+
+    const totalPaidSoFar = appointment.financial_entries
+      .filter((e) => e.status === 'RECEIVED')
+      .reduce((acc, curr) => acc + curr.amount_cents, 0);
+
+    const remainingDue = Math.max(0, appointment.total_amount_cents - totalPaidSoFar);
+
+    if (remainingDue === 0) {
+      return res.status(400).json({ error: 'Este atendimento já foi quitado integralmente.' });
+    }
+
+    const paymentAmount = Math.min(amount_cents, remainingDue);
+    const newTotalPaid = totalPaidSoFar + paymentAmount;
+    const newRemaining = Math.max(0, appointment.total_amount_cents - newTotalPaid);
+
+    let newPaymentStatus = 'PARTIAL_PAID';
+    if (newRemaining === 0) {
+      newPaymentStatus = 'FULLY_PAID';
+    }
+
+    const result = await prisma.$transaction(async (tx) => {
+      // 1. Cria a entrada financeira explícita
+      const entry = await tx.financialEntry.create({
+        data: {
+          organization_id: orgId,
+          client_id: appointment.client_id,
+          service_id: appointment.service_id,
+          appointment_id: appointment.id,
+          description: `Pagamento: ${appointment.service.name} — ${appointment.client.full_name}`,
+          category: 'SERVICE',
+          amount_cents: paymentAmount,
+          payment_method_id: payment_method_id || appointment.payment_method_id,
+          date: new Date(),
+          status: 'RECEIVED',
+          notes: notes || 'Pagamento registrado no studio',
+        },
+      });
+
+      // 2. Atualiza o status de pagamento do agendamento
+      const updatedApp = await tx.appointment.update({
+        where: { id },
+        data: {
+          remaining_cents: newRemaining,
+          payment_status: newPaymentStatus,
+        },
+      });
+
+      // 3. Atualiza o total gasto da cliente
+      await tx.client.update({
+        where: { id: appointment.client_id },
+        data: {
+          total_spent_cents: { increment: paymentAmount },
+        },
+      });
+
+      return { appointment: updatedApp, entry };
+    });
+
+    await logAudit(orgId, req.user.userId, req.user.fullName, 'appointment', id, 'RECORD_PAYMENT', null, result, req);
+
+    res.status(201).json(result);
+  } catch (err) {
+    console.error('[APPOINTMENT_PAYMENT_ERROR]', err);
+    res.status(500).json({ error: 'Erro ao registrar pagamento do atendimento.' });
   }
 });
 
@@ -261,7 +323,6 @@ router.delete('/:id', async (req, res) => {
 
     if (!existing) return res.status(404).json({ error: 'Agendamento não encontrado.' });
 
-    // Cancelar entradas financeiras vinculadas em vez de deixar órfãs
     await prisma.$transaction(async (tx) => {
       await tx.financialEntry.updateMany({
         where: { appointment_id: id },

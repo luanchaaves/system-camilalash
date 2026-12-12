@@ -3,89 +3,24 @@
 // Controle de Fios, Colas, Lotes, Validades, Baixa de Consumo e Fornecedores
 // ========================================================================
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Package,
   Plus,
   AlertTriangle,
   Sparkles,
   Layers,
+  Loader2,
 } from 'lucide-react';
-
-interface StockItem {
-  id: string;
-  name: string;
-  sku: string;
-  category: string;
-  quantity: number;
-  unit: string;
-  min_quantity: number;
-  cost_price: number;
-  lot_number?: string;
-  expiration_date?: string;
-}
+import { inventoryService, InventoryItem } from '../services/inventory.service';
+import { toast } from 'sonner';
 
 export const Estoque: React.FC = () => {
-  const [items, setItems] = useState<StockItem[]>([
-    {
-      id: 'stk_01',
-      name: 'Fios Nagaraku 0.07 D (Mix 7-14mm)',
-      sku: 'NAG-007D-MIX',
-      category: 'Fios de Extensão',
-      quantity: 12,
-      unit: 'cx',
-      min_quantity: 4,
-      cost_price: 35.0,
-      lot_number: 'LOT-NAG-2026',
-      expiration_date: '2028-12-31',
-    },
-    {
-      id: 'stk_02',
-      name: 'Cola Sobelle Master Elite 3ml',
-      sku: 'GLUE-SOB-3ML',
-      category: 'Adesivos & Colas',
-      quantity: 2,
-      unit: 'un',
-      min_quantity: 2,
-      cost_price: 110.0,
-      lot_number: 'L2026-09',
-      expiration_date: '2027-04-15',
-    },
-    {
-      id: 'stk_03',
-      name: 'Hydrogel Eye Pads (Pares)',
-      sku: 'PAD-HYD-100',
-      category: 'Descartáveis',
-      quantity: 85,
-      unit: 'par',
-      min_quantity: 20,
-      cost_price: 1.5,
-    },
-    {
-      id: 'stk_04',
-      name: 'Microbrush Descartável Rosa (100un)',
-      sku: 'MBR-100-PK',
-      category: 'Descartáveis',
-      quantity: 5,
-      unit: 'pct',
-      min_quantity: 2,
-      cost_price: 18.0,
-    },
-    {
-      id: 'stk_05',
-      name: 'Primer Higienizador Sobelle 50ml',
-      sku: 'PRM-SOB-50',
-      category: 'Químicos & Higienização',
-      quantity: 1,
-      unit: 'un',
-      min_quantity: 2,
-      cost_price: 65.0,
-      lot_number: 'L2026-02',
-      expiration_date: '2027-01-30',
-    },
-  ]);
-
+  const [items, setItems] = useState<InventoryItem[]>([]);
+  const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isModalOpen, setIsModalOpen] = useState(false);
+
+  // Form state
   const [name, setName] = useState('');
   const [category, setCategory] = useState('Fios de Extensão');
   const [quantity, setQuantity] = useState(1);
@@ -94,40 +29,70 @@ export const Estoque: React.FC = () => {
   const [unit, setUnit] = useState('un');
   const [lotNumber, setLotNumber] = useState('');
 
-  const lowStock = items.filter((i) => i.quantity <= i.min_quantity);
+  const loadInventory = async () => {
+    setIsLoading(true);
+    try {
+      const data = await inventoryService.getInventoryData();
+      setItems(data.items || []);
+    } catch (err: any) {
+      toast.error(err.message || 'Erro ao carregar dados de estoque.');
+    } finally {
+      setIsLoading(false);
+    }
+  };
 
-  const handleAddItem = (e: React.FormEvent) => {
+  useEffect(() => {
+    loadInventory();
+  }, []);
+
+  const lowStock = items.filter((i) => Number(i.quantity) <= Number(i.min_quantity));
+
+  const handleAddItem = async (e: React.FormEvent) => {
     e.preventDefault();
-    const newItem: StockItem = {
-      id: 'stk_' + Date.now(),
-      name,
-      sku: 'SKU-' + Math.floor(1000 + Math.random() * 9000),
-      category,
-      quantity: Number(quantity),
-      unit,
-      min_quantity: Number(minQuantity),
-      cost_price: Number(costPrice),
-      lot_number: lotNumber || undefined,
-    };
+    try {
+      const newItem = await inventoryService.createItem({
+        name: name.trim(),
+        category,
+        quantity: Number(quantity),
+        unit,
+        min_quantity: Number(minQuantity),
+        cost_price: Number(costPrice),
+        lot_number: lotNumber.trim() || undefined,
+      });
 
-    setItems([newItem, ...items]);
-    setIsModalOpen(false);
-    setName('');
-    setLotNumber('');
+      toast.success('Insumo cadastrado com sucesso!');
+      setItems([newItem, ...items]);
+      setIsModalOpen(false);
+      setName('');
+      setLotNumber('');
+    } catch (err: any) {
+      toast.error(err.message || 'Erro ao cadastrar insumo.');
+    }
   };
 
-  const handleAdjustQuantity = (id: string, delta: number) => {
-    setItems(
-      items.map((item) => {
-        if (item.id === id) {
-          return { ...item, quantity: Math.max(0, item.quantity + delta) };
-        }
-        return item;
-      })
-    );
+  const handleAdjustQuantity = async (item: InventoryItem, delta: number) => {
+    const movementType = delta > 0 ? 'IN' : 'OUT';
+    const absQty = Math.abs(delta);
+
+    try {
+      const res = await inventoryService.recordMovement({
+        inventory_item_id: item.id,
+        movement_type: movementType,
+        quantity: absQty,
+        notes: `Ajuste manual via painel (${delta > 0 ? '+' : ''}${delta})`,
+      });
+
+      toast.success(`Estoque atualizado: ${item.name} (${res.item.quantity} ${res.item.unit})`);
+      setItems(items.map((i) => (i.id === item.id ? res.item : i)));
+    } catch (err: any) {
+      toast.error(err.message || 'Erro ao atualizar quantidade do insumo.');
+    }
   };
 
-  const totalValue = items.reduce((acc, curr) => acc + curr.quantity * curr.cost_price, 0);
+  const totalValue = items.reduce(
+    (acc, curr) => acc + Number(curr.quantity) * (Number(curr.cost_price_cents || 0) / 100),
+    0
+  );
 
   return (
     <div className="space-y-6">
@@ -188,88 +153,110 @@ export const Estoque: React.FC = () => {
         </div>
       </div>
 
-      {/* Inventory Table */}
-      <div className="rounded-2xl border border-champagne-300 dark:border-studio-darkBorder bg-white dark:bg-studio-darkCard shadow-xs overflow-hidden">
-        <div className="p-4 border-b border-champagne-200 dark:border-studio-darkBorder flex items-center justify-between">
-          <h2 className="font-bold text-sm text-studio-text dark:text-champagne-100">Posição Atual de Estoque</h2>
-          <span className="text-xs text-studio-muted">{items.length} itens listados</span>
+      {/* Loading */}
+      {isLoading ? (
+        <div className="p-12 text-center text-studio-muted flex flex-col items-center justify-center gap-3">
+          <Loader2 className="w-8 h-8 animate-spin text-gold-500" />
+          <p className="text-sm font-medium">Carregando estoque do banco de dados...</p>
         </div>
+      ) : (
+        /* Inventory Table */
+        <div className="rounded-2xl border border-champagne-300 dark:border-studio-darkBorder bg-white dark:bg-studio-darkCard shadow-xs overflow-hidden">
+          <div className="p-4 border-b border-champagne-200 dark:border-studio-darkBorder flex items-center justify-between">
+            <h2 className="font-bold text-sm text-studio-text dark:text-champagne-100">Posição Atual de Estoque</h2>
+            <span className="text-xs text-studio-muted">{items.length} itens listados</span>
+          </div>
 
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-champagne-50/80 dark:bg-studio-darkBg text-studio-muted uppercase tracking-wider font-semibold border-b border-champagne-200 dark:border-studio-darkBorder">
-              <tr>
-                <th className="px-4 py-3">Insumo / Produto</th>
-                <th className="px-4 py-3">Categoria</th>
-                <th className="px-4 py-3">Lote / Validade</th>
-                <th className="px-4 py-3">Custo Unit.</th>
-                <th className="px-4 py-3 text-center">Quantidade</th>
-                <th className="px-4 py-3 text-center">Status</th>
-                <th className="px-4 py-3 text-right">Ajuste Rápido</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-champagne-200 dark:divide-studio-darkBorder text-studio-text dark:text-champagne-200">
-              {items.map((item) => {
-                const isCritical = item.quantity <= item.min_quantity;
-                return (
-                  <tr key={item.id} className="hover:bg-champagne-50/50 dark:hover:bg-studio-darkBorder/30 transition-colors">
-                    <td className="px-4 py-3 font-medium text-studio-text dark:text-champagne-100">
-                      <div>{item.name}</div>
-                      <span className="text-[10px] text-studio-muted">{item.sku}</span>
-                    </td>
-                    <td className="px-4 py-3 text-studio-muted">{item.category}</td>
-                    <td className="px-4 py-3 text-studio-muted">
-                      {item.lot_number ? (
-                        <div>
-                          <span>{item.lot_number}</span>
-                          {item.expiration_date && <span className="block text-[10px]">Val: {item.expiration_date}</span>}
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-champagne-50/80 dark:bg-studio-darkBg text-studio-muted uppercase tracking-wider font-semibold border-b border-champagne-200 dark:border-studio-darkBorder">
+                <tr>
+                  <th className="px-4 py-3">Insumo / Produto</th>
+                  <th className="px-4 py-3">Categoria</th>
+                  <th className="px-4 py-3">Lote / Validade</th>
+                  <th className="px-4 py-3">Custo Unit.</th>
+                  <th className="px-4 py-3 text-center">Quantidade</th>
+                  <th className="px-4 py-3 text-center">Status</th>
+                  <th className="px-4 py-3 text-right">Ajuste Rápido</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-champagne-200 dark:divide-studio-darkBorder text-studio-text dark:text-champagne-200">
+                {items.map((item) => {
+                  const isCritical = Number(item.quantity) <= Number(item.min_quantity);
+                  const cost = Number(item.cost_price_cents || 0) / 100;
+                  return (
+                    <tr
+                      key={item.id}
+                      className="hover:bg-champagne-50/50 dark:hover:bg-studio-darkBorder/30 transition-colors"
+                    >
+                      <td className="px-4 py-3 font-medium text-studio-text dark:text-champagne-100">
+                        <div>{item.name}</div>
+                        {item.sku && <span className="text-[10px] text-studio-muted">{item.sku}</span>}
+                      </td>
+                      <td className="px-4 py-3 text-studio-muted">{item.category}</td>
+                      <td className="px-4 py-3 text-studio-muted">
+                        {item.lot_number ? (
+                          <div>
+                            <span>{item.lot_number}</span>
+                            {item.expiration_date && (
+                              <span className="block text-[10px]">
+                                Val: {new Date(item.expiration_date).toLocaleDateString('pt-BR')}
+                              </span>
+                            )}
+                          </div>
+                        ) : (
+                          '-'
+                        )}
+                      </td>
+                      <td className="px-4 py-3 font-semibold">R$ {cost.toFixed(2)}</td>
+                      <td className="px-4 py-3 text-center font-bold text-sm">
+                        {item.quantity} {item.unit}
+                      </td>
+                      <td className="px-4 py-3 text-center">
+                        {isCritical ? (
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/30">
+                            Repor
+                          </span>
+                        ) : (
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30">
+                            OK
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        <div className="inline-flex items-center gap-1">
+                          <button
+                            onClick={() => handleAdjustQuantity(item, -1)}
+                            className="p-1 px-2 rounded-lg border border-champagne-300 hover:bg-champagne-100 text-studio-muted hover:text-studio-text font-bold"
+                            title="Dar baixa (-1)"
+                          >
+                            -1
+                          </button>
+                          <button
+                            onClick={() => handleAdjustQuantity(item, 1)}
+                            className="p-1 px-2 rounded-lg border border-champagne-300 hover:bg-champagne-100 text-studio-muted hover:text-studio-text font-bold"
+                            title="Dar entrada (+1)"
+                          >
+                            +1
+                          </button>
                         </div>
-                      ) : (
-                        '-'
-                      )}
-                    </td>
-                    <td className="px-4 py-3 font-semibold">
-                      R$ {item.cost_price.toFixed(2)}
-                    </td>
-                    <td className="px-4 py-3 text-center font-bold text-sm">
-                      {item.quantity} {item.unit}
-                    </td>
-                    <td className="px-4 py-3 text-center">
-                      {isCritical ? (
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/30">
-                          Repor
-                        </span>
-                      ) : (
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30">
-                          OK
-                        </span>
-                      )}
-                    </td>
-                    <td className="px-4 py-3 text-right">
-                      <div className="inline-flex items-center gap-1">
-                        <button
-                          onClick={() => handleAdjustQuantity(item.id, -1)}
-                          className="p-1 rounded-lg border border-champagne-300 hover:bg-champagne-100 text-studio-muted hover:text-studio-text"
-                          title="Dar baixa (-1)"
-                        >
-                          -1
-                        </button>
-                        <button
-                          onClick={() => handleAdjustQuantity(item.id, 1)}
-                          className="p-1 rounded-lg border border-champagne-300 hover:bg-champagne-100 text-studio-muted hover:text-studio-text"
-                          title="Dar entrada (+1)"
-                        >
-                          +1
-                        </button>
-                      </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+
+                {items.length === 0 && (
+                  <tr>
+                    <td colSpan={7} className="p-8 text-center text-studio-muted">
+                      Nenhum insumo cadastrado no estoque.
                     </td>
                   </tr>
-                );
-              })}
-            </tbody>
-          </table>
+                )}
+              </tbody>
+            </table>
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Modal Add Item */}
       {isModalOpen && (
@@ -339,6 +326,7 @@ export const Estoque: React.FC = () => {
                     type="number"
                     value={quantity}
                     onChange={(e) => setQuantity(Number(e.target.value))}
+                    min={0}
                     className="w-full px-3 py-2 rounded-xl border border-champagne-300 dark:border-studio-darkBorder bg-champagne-50/50 dark:bg-studio-darkBg text-sm text-studio-text dark:text-champagne-100"
                   />
                 </div>
@@ -350,6 +338,7 @@ export const Estoque: React.FC = () => {
                     type="number"
                     value={minQuantity}
                     onChange={(e) => setMinQuantity(Number(e.target.value))}
+                    min={1}
                     className="w-full px-3 py-2 rounded-xl border border-champagne-300 dark:border-studio-darkBorder bg-champagne-50/50 dark:bg-studio-darkBg text-sm text-studio-text dark:text-champagne-100"
                   />
                 </div>
@@ -362,6 +351,7 @@ export const Estoque: React.FC = () => {
                     step="0.01"
                     value={costPrice}
                     onChange={(e) => setCostPrice(Number(e.target.value))}
+                    min={0}
                     className="w-full px-3 py-2 rounded-xl border border-champagne-300 dark:border-studio-darkBorder bg-champagne-50/50 dark:bg-studio-darkBg text-sm text-studio-text dark:text-champagne-100"
                   />
                 </div>

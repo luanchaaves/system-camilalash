@@ -30,11 +30,12 @@ import {
   Trash2,
   CheckCircle2,
 } from 'lucide-react';
-import { storage } from '../lib/storageAdapter';
 import { Appointment, Client, Service, PaymentMethod, AppointmentStatus, AppointmentType } from '../types';
 import { formatBRL, formatDate, formatTime, getWhatsAppLink } from '../utils/formatters';
 import { appointmentsService, AppointmentDTO } from '../services/appointments.service';
 import { clientsService } from '../services/clients.service';
+import { servicesService } from '../services/services.service';
+import { financeService } from '../services/finance.service';
 import { checkAppointmentConflict } from '../utils/conflictDetector';
 import { calculateRemainingAmount } from '../utils/financialMath';
 import { Button } from '../components/common/Button';
@@ -90,11 +91,16 @@ export const Agenda: React.FC = () => {
 
   const loadData = async () => {
     try {
-      const appData = await appointmentsService.getAll();
+      const [appData, cliData, srvData, pmData] = await Promise.all([
+        appointmentsService.getAll().catch(() => []),
+        clientsService.getAll().catch(() => []),
+        servicesService.getAll().catch(() => []),
+        financeService.getPaymentMethods().catch(() => []),
+      ]);
       setAppointments(appData);
-      setClients(storage.getClients());
-      setServices(storage.getServices().filter(s => s.is_active));
-      setPaymentMethods(storage.getPaymentMethods().filter(p => p.is_active));
+      setClients(cliData);
+      setServices(srvData.filter(s => s.is_active));
+      setPaymentMethods(pmData.filter(p => p.is_active));
     } catch (err: unknown) {
       toast.error((err as Error).message);
     }

@@ -37,13 +37,15 @@ import {
   Cell,
   Legend,
 } from 'recharts';
-import { storage } from '../lib/storageAdapter';
 import { Appointment, FinancialEntry, FinancialExpense, Client, Service } from '../types';
 import { formatBRL, formatDate, formatTime, getWhatsAppLink } from '../utils/formatters';
 import { calculateNetProfit, calculateAverageTicket } from '../utils/financialMath';
 import { Button } from '../components/common/Button';
 import { AppointmentStatusBadge } from '../components/common/Badge';
 import { appointmentsService } from '../services/appointments.service';
+import { financeService } from '../services/finance.service';
+import { clientsService } from '../services/clients.service';
+import { servicesService } from '../services/services.service';
 import { toast } from 'sonner';
 
 const LUX_COLORS = ['#C5A880', '#A08050', '#7E6032', '#D4AF37', '#E5D3B3', '#8B5A2B'];
@@ -56,12 +58,23 @@ export const Dashboard: React.FC = () => {
   const [clients, setClients] = useState<Client[]>([]);
   const [services, setServices] = useState<Service[]>([]);
 
-  const loadData = () => {
-    setAppointments(storage.getAppointments());
-    setEntries(storage.getFinancialEntries());
-    setExpenses(storage.getFinancialExpenses());
-    setClients(storage.getClients());
-    setServices(storage.getServices());
+  const loadData = async () => {
+    try {
+      const [appData, entData, expData, cliData, srvData] = await Promise.all([
+        appointmentsService.getAll().catch(() => []),
+        financeService.getEntries().catch(() => []),
+        financeService.getExpenses().catch(() => []),
+        clientsService.getAll().catch(() => []),
+        servicesService.getAll().catch(() => []),
+      ]);
+      setAppointments(appData);
+      setEntries(entData);
+      setExpenses(expData);
+      setClients(cliData);
+      setServices(srvData);
+    } catch (err: unknown) {
+      toast.error('Erro ao carregar dados do Dashboard.');
+    }
   };
 
   useEffect(() => {

@@ -1,9 +1,9 @@
 // ========================================================================
 // BEAUTY STUDIO OS 2.0 — CLUBE VIP & PROGRAMA DE FIDELIDADE
-// Page: Fidelidade.tsx
+// Page: Fidelidade.tsx (Connected to Express API)
 // ========================================================================
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Award,
   Crown,
@@ -13,19 +13,11 @@ import {
   Search,
   Plus,
   TrendingUp,
-  Sparkles
+  Sparkles,
+  Loader2,
 } from 'lucide-react';
-
-interface LoyaltyMember {
-  id: string;
-  name: string;
-  phone: string;
-  tier: 'BRONZE' | 'PRATA' | 'OURO' | 'DIAMANTE_VIP';
-  pointsBalance: number;
-  lifetimePoints: number;
-  totalAppointments: number;
-  lastVisit: string;
-}
+import { loyaltyService, LoyaltyAccount } from '../services/loyalty.service';
+import { toast } from 'sonner';
 
 interface LoyaltyReward {
   id: string;
@@ -39,117 +31,106 @@ interface LoyaltyReward {
 export const Fidelidade: React.FC = () => {
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedTierFilter, setSelectedTierFilter] = useState('ALL');
-
-  const [members] = useState<LoyaltyMember[]>([
-    {
-      id: '1',
-      name: 'Camila Fernandes',
-      phone: '(11) 98765-4321',
-      tier: 'DIAMANTE_VIP',
-      pointsBalance: 650,
-      lifetimePoints: 1200,
-      totalAppointments: 12,
-      lastVisit: '2026-03-01'
-    },
-    {
-      id: '2',
-      name: 'Mariana Souza',
-      phone: '(11) 97654-3210',
-      tier: 'OURO',
-      pointsBalance: 420,
-      lifetimePoints: 780,
-      totalAppointments: 8,
-      lastVisit: '2026-02-28'
-    },
-    {
-      id: '3',
-      name: 'Beatriz Lima',
-      phone: '(11) 96543-2109',
-      tier: 'PRATA',
-      pointsBalance: 240,
-      lifetimePoints: 400,
-      totalAppointments: 4,
-      lastVisit: '2026-02-20'
-    },
-    {
-      id: '4',
-      name: 'Fernanda Rocha',
-      phone: '(11) 95432-1098',
-      tier: 'BRONZE',
-      pointsBalance: 90,
-      lifetimePoints: 150,
-      totalAppointments: 2,
-      lastVisit: '2026-01-15'
-    }
-  ]);
+  const [accounts, setAccounts] = useState<LoyaltyAccount[]>([]);
+  const [isLoading, setIsLoading] = useState<boolean>(true);
 
   const [rewards] = useState<LoyaltyReward[]>([
     {
       id: '1',
       title: 'Higienização Profunda & SPA dos Cílios',
       pointsRequired: 150,
-      tierRequired: 'BRONZE',
+      tierRequired: 'STANDARD',
       description: 'Higienização profunda com espuma neutra e esfoliação pré-aplicação.',
-      active: true
+      active: true,
     },
     {
       id: '2',
       title: 'Kit Home Care Camila Lash (Escova + Espuma)',
       pointsRequired: 300,
-      tierRequired: 'PRATA',
+      tierRequired: 'SILVER',
       description: 'Kit de cuidados diários para prolongar a retenção dos fios.',
-      active: true
+      active: true,
     },
     {
       id: '3',
       title: '50% OFF na Manutenção de Volume',
       pointsRequired: 500,
-      tierRequired: 'OURO',
+      tierRequired: 'GOLD',
       description: 'Desconto exclusivo de 50% na manutenção de qualquer procedimento.',
-      active: true
+      active: true,
     },
     {
       id: '4',
       title: 'Aplicação Completa VIP Pérola Grátis',
       pointsRequired: 900,
-      tierRequired: 'DIAMANTE_VIP',
+      tierRequired: 'VIP',
       description: 'Aplicação completa do procedimento mais nobre com direito a massagem facial.',
-      active: true
-    }
+      active: true,
+    },
   ]);
 
+  const loadRanking = async () => {
+    setIsLoading(true);
+    try {
+      const data = await loyaltyService.getRanking();
+      setAccounts(data);
+    } catch (err: any) {
+      toast.error(err.message || 'Erro ao carregar ranking de fidelidade.');
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadRanking();
+  }, []);
+
   const getTierBadge = (tier: string) => {
-    switch (tier) {
+    const t = tier?.toUpperCase();
+    switch (t) {
+      case 'VIP':
       case 'DIAMANTE_VIP':
         return {
           label: 'Diamante VIP',
-          classes: 'bg-purple-100 text-purple-800 dark:bg-purple-950/60 dark:text-purple-300 border-purple-300 dark:border-purple-800',
-          icon: Crown
+          classes:
+            'bg-purple-100 text-purple-800 dark:bg-purple-950/60 dark:text-purple-300 border-purple-300 dark:border-purple-800',
+          icon: Crown,
         };
+      case 'GOLD':
       case 'OURO':
         return {
           label: 'Ouro',
-          classes: 'bg-gold-100 text-gold-800 dark:bg-gold-950/60 dark:text-gold-300 border-gold-300 dark:border-gold-800',
-          icon: Star
+          classes:
+            'bg-gold-100 text-gold-800 dark:bg-gold-950/60 dark:text-gold-300 border-gold-300 dark:border-gold-800',
+          icon: Star,
         };
+      case 'SILVER':
       case 'PRATA':
         return {
           label: 'Prata',
-          classes: 'bg-slate-100 text-slate-800 dark:bg-slate-800/60 dark:text-slate-300 border-slate-300 dark:border-slate-700',
-          icon: Award
+          classes:
+            'bg-slate-100 text-slate-800 dark:bg-slate-800/60 dark:text-slate-300 border-slate-300 dark:border-slate-700',
+          icon: Award,
         };
       default:
         return {
           label: 'Bronze',
-          classes: 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 border-amber-300 dark:border-amber-800',
-          icon: Award
+          classes:
+            'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 border-amber-300 dark:border-amber-800',
+          icon: Award,
         };
     }
   };
 
-  const filteredMembers = members.filter(m => {
-    const matchesSearch = m.name.toLowerCase().includes(searchTerm.toLowerCase()) || m.phone.includes(searchTerm);
-    const matchesTier = selectedTierFilter === 'ALL' || m.tier === selectedTierFilter;
+  const filteredAccounts = accounts.filter((acc) => {
+    const name = acc.client?.full_name || '';
+    const phone = acc.client?.phone || '';
+    const matchesSearch =
+      name.toLowerCase().includes(searchTerm.toLowerCase()) || phone.includes(searchTerm);
+    const matchesTier =
+      selectedTierFilter === 'ALL' ||
+      acc.tier?.toUpperCase() === selectedTierFilter ||
+      (selectedTierFilter === 'VIP' && acc.tier?.toUpperCase() === 'DIAMANTE_VIP');
     return matchesSearch && matchesTier;
   });
 
@@ -182,7 +163,7 @@ export const Fidelidade: React.FC = () => {
           </div>
           <div>
             <div className="text-xs text-studio-muted dark:text-champagne-400 font-semibold">Membros Ativos</div>
-            <div className="text-xl font-bold text-studio-text dark:text-champagne-100">{members.length}</div>
+            <div className="text-xl font-bold text-studio-text dark:text-champagne-100">{accounts.length}</div>
           </div>
         </div>
 
@@ -193,7 +174,7 @@ export const Fidelidade: React.FC = () => {
           <div>
             <div className="text-xs text-studio-muted dark:text-champagne-400 font-semibold">Clientes VIP</div>
             <div className="text-xl font-bold text-studio-text dark:text-champagne-100">
-              {members.filter(m => m.tier === 'DIAMANTE_VIP' || m.tier === 'OURO').length}
+              {accounts.filter((m) => m.tier === 'VIP' || m.tier === 'GOLD' || m.tier === 'DIAMANTE_VIP').length}
             </div>
           </div>
         </div>
@@ -203,8 +184,8 @@ export const Fidelidade: React.FC = () => {
             <Gift className="w-5 h-5" />
           </div>
           <div>
-            <div className="text-xs text-studio-muted dark:text-champagne-400 font-semibold">Resgates no Mês</div>
-            <div className="text-xl font-bold text-studio-text dark:text-champagne-100">7</div>
+            <div className="text-xs text-studio-muted dark:text-champagne-400 font-semibold">Resgates Disponíveis</div>
+            <div className="text-xl font-bold text-studio-text dark:text-champagne-100">{rewards.length}</div>
           </div>
         </div>
 
@@ -221,7 +202,6 @@ export const Fidelidade: React.FC = () => {
 
       {/* Main Grid: Ranking de Clientes & Catálogo de Recompensas */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        
         {/* Left Column: Membros e Saldo de Pontos (7 cols) */}
         <div className="lg:col-span-7 space-y-4">
           <div className="card p-6 space-y-4">
@@ -234,14 +214,14 @@ export const Fidelidade: React.FC = () => {
               {/* Filtro Tier */}
               <select
                 value={selectedTierFilter}
-                onChange={e => setSelectedTierFilter(e.target.value)}
+                onChange={(e) => setSelectedTierFilter(e.target.value)}
                 className="input-field text-xs py-1 px-2 w-auto"
               >
                 <option value="ALL">Todos os Níveis</option>
-                <option value="DIAMANTE_VIP">Diamante VIP</option>
-                <option value="OURO">Ouro</option>
-                <option value="PRATA">Prata</option>
-                <option value="BRONZE">Bronze</option>
+                <option value="VIP">Diamante VIP</option>
+                <option value="GOLD">Ouro</option>
+                <option value="SILVER">Prata</option>
+                <option value="STANDARD">Bronze</option>
               </select>
             </div>
 
@@ -252,48 +232,68 @@ export const Fidelidade: React.FC = () => {
                 type="text"
                 placeholder="Buscar membro por nome ou telefone..."
                 value={searchTerm}
-                onChange={e => setSearchTerm(e.target.value)}
+                onChange={(e) => setSearchTerm(e.target.value)}
                 className="input-field pl-9 text-xs"
               />
             </div>
 
-            {/* Lista de Membros */}
-            <div className="divide-y divide-champagne-200 dark:divide-studio-darkBorder">
-              {filteredMembers.map(member => {
-                const tierInfo = getTierBadge(member.tier);
-                const TierIcon = tierInfo.icon;
-                return (
-                  <div key={member.id} className="py-3 flex items-center justify-between gap-3 hover:bg-champagne-50/50 dark:hover:bg-studio-darkBg/50 p-2 rounded-xl transition-colors">
-                    <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 rounded-full bg-gold-100 dark:bg-gold-900/30 flex items-center justify-center font-bold text-gold-700 dark:text-gold-300 text-sm">
-                        {member.name.charAt(0)}
-                      </div>
-                      <div>
-                        <div className="font-semibold text-xs text-studio-text dark:text-champagne-100 flex items-center gap-2">
-                          {member.name}
-                          <span className={`text-[9px] font-bold px-2 py-0.5 rounded-full border ${tierInfo.classes} flex items-center gap-1`}>
-                            <TierIcon className="w-2.5 h-2.5" />
-                            {tierInfo.label}
-                          </span>
+            {/* Loading */}
+            {isLoading ? (
+              <div className="p-8 text-center text-studio-muted flex flex-col items-center justify-center gap-2">
+                <Loader2 className="w-6 h-6 animate-spin text-gold-500" />
+                <p className="text-xs">Carregando programa de fidelidade...</p>
+              </div>
+            ) : (
+              /* Lista de Membros */
+              <div className="divide-y divide-champagne-200 dark:divide-studio-darkBorder">
+                {filteredAccounts.map((account) => {
+                  const tierInfo = getTierBadge(account.tier);
+                  const TierIcon = tierInfo.icon;
+                  const clientName = account.client?.full_name || 'Cliente';
+                  return (
+                    <div
+                      key={account.id}
+                      className="py-3 flex items-center justify-between gap-3 hover:bg-champagne-50/50 dark:hover:bg-studio-darkBg/50 p-2 rounded-xl transition-colors"
+                    >
+                      <div className="flex items-center gap-3">
+                        <div className="w-10 h-10 rounded-full bg-gold-100 dark:bg-gold-900/30 flex items-center justify-center font-bold text-gold-700 dark:text-gold-300 text-sm">
+                          {clientName.charAt(0)}
                         </div>
-                        <div className="text-[11px] text-studio-muted dark:text-champagne-400">
-                          {member.phone} • {member.totalAppointments} atendimentos realizados
+                        <div>
+                          <div className="font-semibold text-xs text-studio-text dark:text-champagne-100 flex items-center gap-2">
+                            {clientName}
+                            <span
+                              className={`text-[9px] font-bold px-2 py-0.5 rounded-full border ${tierInfo.classes} flex items-center gap-1`}
+                            >
+                              <TierIcon className="w-2.5 h-2.5" />
+                              {tierInfo.label}
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-studio-muted dark:text-champagne-400">
+                            {account.client?.phone || 'Sem telefone'} • Nível {account.tier}
+                          </div>
                         </div>
                       </div>
-                    </div>
 
-                    <div className="text-right">
-                      <div className="text-sm font-bold text-gold-600 dark:text-gold-400">
-                        {member.pointsBalance} pts
-                      </div>
-                      <div className="text-[10px] text-studio-muted dark:text-champagne-400">
-                        Histórico: {member.lifetimePoints} pts
+                      <div className="text-right">
+                        <div className="text-sm font-bold text-gold-600 dark:text-gold-400">
+                          {account.points_balance} pts
+                        </div>
+                        <div className="text-[10px] text-studio-muted dark:text-champagne-400">
+                          Histórico: {account.total_points_earned} pts
+                        </div>
                       </div>
                     </div>
+                  );
+                })}
+
+                {filteredAccounts.length === 0 && (
+                  <div className="p-8 text-center text-xs text-studio-muted">
+                    Nenhum membro encontrado.
                   </div>
-                );
-              })}
-            </div>
+                )}
+              </div>
+            )}
           </div>
         </div>
 
@@ -312,7 +312,7 @@ export const Fidelidade: React.FC = () => {
             </div>
 
             <div className="space-y-3">
-              {rewards.map(reward => (
+              {rewards.map((reward) => (
                 <div
                   key={reward.id}
                   className="p-3.5 rounded-xl border border-champagne-300 dark:border-studio-darkBorder bg-white/60 dark:bg-studio-darkCard/60 hover:border-gold-400 transition-colors space-y-1.5"
@@ -329,7 +329,9 @@ export const Fidelidade: React.FC = () => {
                     {reward.description}
                   </p>
                   <div className="flex items-center justify-between text-[10px] text-studio-muted pt-1">
-                    <span>Nível mínimo: <strong>{reward.tierRequired}</strong></span>
+                    <span>
+                      Nível mínimo: <strong>{reward.tierRequired}</strong>
+                    </span>
                     <button className="text-gold-600 dark:text-gold-400 font-bold hover:underline">
                       Resgatar p/ Cliente
                     </button>
@@ -350,8 +352,9 @@ export const Fidelidade: React.FC = () => {
             </p>
           </div>
         </div>
-
       </div>
     </div>
   );
 };
+
+export default Fidelidade;

@@ -17,7 +17,6 @@ import {
   ArrowUpRight,
   CheckCircle2,
 } from 'lucide-react';
-import { storage } from '../lib/storageAdapter';
 import {
   FinancialEntry,
   FinancialExpense,
@@ -32,6 +31,8 @@ import {
 } from '../types';
 import { formatBRL, formatDate } from '../utils/formatters';
 import { financeService, FinancialEntryDTO, FinancialExpenseDTO } from '../services/finance.service';
+import { clientsService } from '../services/clients.service';
+import { servicesService } from '../services/services.service';
 import { exportToCSV, exportFinancialReportPDF } from '../utils/exportUtils';
 import { calculateNetProfit } from '../utils/financialMath';
 import { Button } from '../components/common/Button';
@@ -101,16 +102,20 @@ export const Financeiro: React.FC = () => {
 
   const loadData = async () => {
     try {
-      const eList = await financeService.getEntries();
-      const expList = await financeService.getExpenses();
-      const pmList = await financeService.getPaymentMethods();
-      const ecList = await financeService.getExpenseCategories();
+      const [eList, expList, pmList, ecList, cliList, srvList] = await Promise.all([
+        financeService.getEntries().catch(() => []),
+        financeService.getExpenses().catch(() => []),
+        financeService.getPaymentMethods().catch(() => []),
+        financeService.getExpenseCategories().catch(() => []),
+        clientsService.getAll().catch(() => []),
+        servicesService.getAll().catch(() => []),
+      ]);
       setEntries(eList);
       setExpenses(expList);
       setPaymentMethods(pmList);
       setExpenseCategories(ecList);
-      setClients(storage.getClients());
-      setServices(storage.getServices());
+      setClients(cliList);
+      setServices(srvList);
     } catch (err: unknown) {
       toast.error((err as Error).message);
     }
