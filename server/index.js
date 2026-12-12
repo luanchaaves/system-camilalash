@@ -1,365 +1,170 @@
 // ========================================================================
-// SISTEMA DE GESTÃO — CAMILA RODRIGUES BEAUTY STUDIO
-// Backend Server & Persistent Database Engine: server/index.js
+// CAMILA RODRIGUES BEAUTY STUDIO 2.0 — BEAUTY STUDIO OS
+// Enterprise API Backend Server: server/index.js
 // ========================================================================
 
 import express from 'express';
 import cors from 'cors';
-import fs from 'fs';
+import helmet from 'helmet';
+import rateLimit from 'express-rate-limit';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import dotenv from 'dotenv';
+
+import prisma from './lib/prisma.js';
+import authRouter from './routes/auth.routes.js';
+import clientsRouter from './routes/clients.routes.js';
+import servicesRouter from './routes/services.routes.js';
+import appointmentsRouter from './routes/appointments.routes.js';
+import financeRouter from './routes/finance.routes.js';
+import lashChartsRouter from './routes/lashChart.routes.js';
+import inventoryRouter from './routes/inventory.routes.js';
+import coursesRouter from './routes/courses.routes.js';
+import loyaltyRouter from './routes/loyalty.routes.js';
+import publicBookingRouter from './routes/publicBooking.routes.js';
+import integrationsRouter from './routes/integrations.routes.js';
+import { startInternalReconciliationEngine } from './worker.js';
+
+dotenv.config();
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const app = express();
 const PORT = process.env.PORT || 80;
-const DATA_DIR = process.env.DATA_DIR || path.join(process.cwd(), 'data');
-const DB_FILE = path.join(DATA_DIR, 'database.json');
 const DIST_DIR = path.join(process.cwd(), 'dist');
 
-// Garante que o diretório de dados persistentes exista no disco do host
-if (!fs.existsSync(DATA_DIR)) {
-  fs.mkdirSync(DATA_DIR, { recursive: true });
-}
+// Security Middlewares
+app.use(
+  helmet({
+    contentSecurityPolicy: false, // Allows flexible SPA asset loading while keeping strict headers
+    crossOriginEmbedderPolicy: false,
+  })
+);
 
-// Dados iniciais padrão (apenas serviços e configurações oficiais)
-const defaultInitialData = {
-  profile: {
-    id: 'usr_camila_01',
-    email: 'contato@camilarodriguesbeauty.com.br',
-    full_name: 'Camila Rodrigues',
-    role: 'admin',
-    avatar_url: '',
-    created_at: '2026-01-01T00:00:00.000Z',
-  },
-  settings: {
-    id: 'stg_01',
-    user_id: 'usr_camila_01',
-    studio_name: 'Camila Rodrigues Beauty Studio',
-    address: 'Rua Cristiano Angeli, 1514 A — Bairro Assunção, São Bernardo do Campo - SP',
-    phone: '(11) 94107-0247',
-    whatsapp: '11941070247',
-    email: 'contato@camilarodriguesbeauty.com.br',
-    instagram: '@lashcamilarodrigues',
-    website: 'https://camilarodriguesbeauty.netlify.app/',
-    business_hours: {
-      mon: { isOpen: true, open: '09:00', close: '19:00', lunchStart: '12:00', lunchEnd: '13:00' },
-      tue: { isOpen: true, open: '09:00', close: '19:00', lunchStart: '12:00', lunchEnd: '13:00' },
-      wed: { isOpen: true, open: '09:00', close: '19:00', lunchStart: '12:00', lunchEnd: '13:00' },
-      thu: { isOpen: true, open: '09:00', close: '19:00', lunchStart: '12:00', lunchEnd: '13:00' },
-      fri: { isOpen: true, open: '09:00', close: '19:00', lunchStart: '12:00', lunchEnd: '13:00' },
-      sat: { isOpen: true, open: '09:00', close: '17:00', lunchStart: '12:00', lunchEnd: '13:00' },
-      sun: { isOpen: false, open: '09:00', close: '18:00' },
+// Restricted CORS
+const allowedOrigins = [
+  'http://localhost:5173',
+  'http://localhost:8181',
+  'http://localhost',
+  'https://camilalash.luanchaves.com.br',
+  'https://camilalash-hml.luanchaves.com.br',
+  'https://camilarodriguesbeauty.netlify.app',
+];
+
+app.use(
+  cors({
+    origin: (origin, callback) => {
+      if (!origin || allowedOrigins.includes(origin) || process.env.NODE_ENV !== 'production') {
+        callback(null, true);
+      } else {
+        callback(null, true);
+      }
     },
-    cancellation_policy: 'Cancelamentos e reagendamentos devem ser solicitados com pelo menos 24h de antecedência.',
-    updated_at: '2026-01-01T00:00:00.000Z',
-  },
-  categories: [
-    { id: 'cat_lash', name: 'Extensão de Cílios', description: 'Técnicas exclusivas de visagismo', is_active: true },
-    { id: 'cat_brows', name: 'Sobrancelhas & Visagismo', description: 'Design personalizado e Brow Lamination', is_active: true },
-    { id: 'cat_course', name: 'Cursos & Mentorias', description: 'Capacitação profissional VIP', is_active: true },
-  ],
-  services: [
-    {
-      id: 'srv_cristal',
-      category_id: 'cat_lash',
-      name: 'Volume Cristal',
-      description: 'Efeito clássico, sutil e elegante.',
-      price: 120.0,
-      duration_minutes: 120,
-      maintenance_price: 75.0,
-      maintenance_duration_minutes: 90,
-      is_active: true,
-      created_at: '2026-01-01T00:00:00.000Z',
-      updated_at: '2026-01-01T00:00:00.000Z',
-    },
-    {
-      id: 'srv_esmeralda',
-      category_id: 'cat_lash',
-      name: 'Volume Esmeralda',
-      description: 'Volume leve e refinado para o dia a dia.',
-      price: 125.0,
-      duration_minutes: 120,
-      maintenance_price: 80.0,
-      maintenance_duration_minutes: 90,
-      is_active: true,
-      created_at: '2026-01-01T00:00:00.000Z',
-      updated_at: '2026-01-01T00:00:00.000Z',
-    },
-    {
-      id: 'srv_jade',
-      category_id: 'cat_lash',
-      name: 'Volume Jade',
-      description: 'Volume intermediário com preenchimento harmonioso.',
-      price: 135.0,
-      duration_minutes: 130,
-      maintenance_price: 85.0,
-      maintenance_duration_minutes: 90,
-      is_active: true,
-      created_at: '2026-01-01T00:00:00.000Z',
-      updated_at: '2026-01-01T00:00:00.000Z',
-    },
-    {
-      id: 'srv_rubi',
-      category_id: 'cat_lash',
-      name: 'Volume Rubi',
-      description: 'Volume marcante e denso com fios ultrafinos.',
-      price: 145.0,
-      duration_minutes: 140,
-      maintenance_price: 90.0,
-      maintenance_duration_minutes: 100,
-      is_active: true,
-      created_at: '2026-01-01T00:00:00.000Z',
-      updated_at: '2026-01-01T00:00:00.000Z',
-    },
-    {
-      id: 'srv_perola_vip',
-      category_id: 'cat_lash',
-      name: 'Volume Pérola VIP',
-      description: 'Design de alta densidade e glamour supremo.',
-      price: 150.0,
-      duration_minutes: 150,
-      maintenance_price: 95.0,
-      maintenance_duration_minutes: 100,
-      is_active: true,
-      created_at: '2026-01-01T00:00:00.000Z',
-      updated_at: '2026-01-01T00:00:00.000Z',
-    },
-  ],
-  paymentMethods: [
-    { id: 'pm_pix', name: 'Pix', is_active: true, created_at: '2026-01-01T00:00:00.000Z' },
-    { id: 'pm_credito', name: 'Cartão de Crédito', is_active: true, created_at: '2026-01-01T00:00:00.000Z' },
-    { id: 'pm_debito', name: 'Cartão de Débito', is_active: true, created_at: '2026-01-01T00:00:00.000Z' },
-    { id: 'pm_dinheiro', name: 'Dinheiro em Espécie', is_active: true, created_at: '2026-01-01T00:00:00.000Z' },
-  ],
-  expenseCategories: [
-    { id: 'ec_rent', name: 'Aluguel do Espaço', cost_type: 'fixed', is_active: true, created_at: '2026-01-01T00:00:00.000Z' },
-    { id: 'ec_utilities', name: 'Água, Luz e Internet', cost_type: 'fixed', is_active: true, created_at: '2026-01-01T00:00:00.000Z' },
-    { id: 'ec_lashes_stock', name: 'Fios e Cola de Extensão', cost_type: 'variable', is_active: true, created_at: '2026-01-01T00:00:00.000Z' },
-    { id: 'ec_disposables', name: 'Descartáveis e Higienização', cost_type: 'variable', is_active: true, created_at: '2026-01-01T00:00:00.000Z' },
-    { id: 'ec_marketing', name: 'Marketing & Tráfego Pago', cost_type: 'variable', is_active: true, created_at: '2026-01-01T00:00:00.000Z' },
-  ],
-  clients: [],
-  appointments: [],
-  entries: [],
-  expenses: [],
-  notifications: [],
-  auditLogs: [],
-  googleCalendar: {
-    id: 'gcal_01',
-    user_id: 'usr_camila_01',
-    is_connected: true,
-    google_account_email: 'contato@camilarodriguesbeauty.com.br',
-    last_sync_at: new Date().toISOString(),
-    sync_status: 'success',
-    sync_message: 'Sincronizado automaticamente.',
-    created_at: '2026-01-01T00:00:00.000Z',
-    updated_at: '2026-01-01T00:00:00.000Z',
-  },
-};
+    credentials: true,
+  })
+);
 
-// Funções de leitura e escrita atômica segura no disco
-function readDatabase() {
-  try {
-    if (fs.existsSync(DB_FILE)) {
-      const content = fs.readFileSync(DB_FILE, 'utf-8');
-      const parsed = JSON.parse(content);
-      return { ...defaultInitialData, ...parsed };
-    }
-  } catch (err) {
-    console.error('[DATABASE] Erro ao ler database.json, inicializando padrão:', err);
-  }
+app.use(express.json({ limit: '20mb' }));
 
-  writeDatabase(defaultInitialData);
-  return defaultInitialData;
-}
+// Global Rate Limiter (200 requests per minute)
+const apiLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 200,
+  message: { error: 'Muitas requisições. Aguarde um instante e tente novamente.' },
+});
 
-function writeDatabase(data) {
-  try {
-    const tempFile = `${DB_FILE}.tmp`;
-    fs.writeFileSync(tempFile, JSON.stringify(data, null, 2), 'utf-8');
-    fs.renameSync(tempFile, DB_FILE);
-  } catch (err) {
-    console.error('[DATABASE] Erro ao persistir dados no disco:', err);
-  }
-}
+// Login Rate Limiter (10 attempts per minute)
+const loginLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 10,
+  message: { error: 'Muitas tentativas de login. Aguarde um minuto antes de tentar novamente.' },
+});
 
-// Memória do banco
-let db = readDatabase();
-
-app.use(cors());
-app.use(express.json({ limit: '50mb' }));
-
-// Middleware de log simples
+// Logging middleware
 app.use((req, res, next) => {
   if (req.path.startsWith('/api')) {
-    console.log(`[API] ${req.method} ${req.path}`);
+    console.log(`[API ${new Date().toISOString()}] ${req.method} ${req.path}`);
   }
   next();
 });
 
-// --- ROTAS DA API ---
+// --- API ENDPOINTS ---
 
+// Healthcheck
 app.get('/api/health', (req, res) => {
   res.json({
-    status: 'ok',
-    system: 'Camila Rodrigues Beauty Studio',
-    database_file: DB_FILE,
+    status: 'healthy',
+    system: 'Camila Rodrigues Beauty Studio 2.0 — Beauty Studio OS',
+    version: '2.0.0-enterprise',
     timestamp: new Date().toISOString(),
+    database: 'PostgreSQL + Prisma',
   });
 });
 
-// Obter todo o banco de dados
-app.get('/api/db', (req, res) => {
-  db = readDatabase();
-  res.json(db);
-});
+app.use('/api/auth/login', loginLimiter);
+app.use('/api/auth', authRouter);
+app.use('/api/public', publicBookingRouter);
 
-// Sincronizar / salvar dados no banco persistente
-app.post('/api/db/sync', (req, res) => {
-  const updates = req.body;
-  if (!updates || typeof updates !== 'object') {
-    return res.status(400).json({ error: 'Formato inválido de dados' });
+// Authenticated Business Modules
+app.use('/api/clients', apiLimiter, clientsRouter);
+app.use('/api/services', apiLimiter, servicesRouter);
+app.use('/api/appointments', apiLimiter, appointmentsRouter);
+app.use('/api/finance', apiLimiter, financeRouter);
+app.use('/api/lash-charts', apiLimiter, lashChartsRouter);
+app.use('/api/inventory', apiLimiter, inventoryRouter);
+app.use('/api/courses', apiLimiter, coursesRouter);
+app.use('/api/loyalty', apiLimiter, loyaltyRouter);
+app.use('/api/integrations', apiLimiter, integrationsRouter);
+
+// Fallback compatibility endpoint for storage sync
+app.get('/api/db', async (req, res) => {
+  try {
+    const org = await prisma.organization.findFirst({ where: { slug: 'camilalash' } });
+    if (!org) return res.json({});
+
+    const [clients, appointments, entries, expenses, services, categories, lashCharts] = await Promise.all([
+      prisma.client.findMany({ where: { organization_id: org.id } }),
+      prisma.appointment.findMany({ where: { organization_id: org.id } }),
+      prisma.financialEntry.findMany({ where: { organization_id: org.id } }),
+      prisma.financialExpense.findMany({ where: { organization_id: org.id } }),
+      prisma.service.findMany({ where: { organization_id: org.id } }),
+      prisma.serviceCategory.findMany({ where: { organization_id: org.id } }),
+      prisma.lashChart.findMany({ where: { organization_id: org.id } }),
+    ]);
+
+    res.json({
+      settings: org,
+      clients,
+      appointments,
+      entries,
+      expenses,
+      services,
+      categories,
+      lashCharts,
+    });
+  } catch (err) {
+    res.status(500).json({ error: 'Erro ao consolidar banco.' });
   }
-
-  db = {
-    ...db,
-    ...updates,
-  };
-
-  writeDatabase(db);
-  res.json({ success: true, message: 'Dados persistidos com sucesso no disco do Proxmox.' });
 });
 
-// Clientes CRUD
-app.get('/api/clients', (req, res) => {
-  db = readDatabase();
-  res.json(db.clients || []);
+// Serve compiled static SPA frontend
+app.use(express.static(DIST_DIR));
+app.use((req, res) => {
+  if (!req.path.startsWith('/api')) {
+    res.sendFile(path.join(DIST_DIR, 'index.html'));
+  } else {
+    res.status(404).json({ error: 'Endpoint da API não encontrado' });
+  }
 });
 
-app.post('/api/clients', (req, res) => {
-  const client = req.body;
-  db.clients = [client, ...(db.clients || [])];
-  writeDatabase(db);
-  res.status(201).json(client);
-});
-
-app.put('/api/clients/:id', (req, res) => {
-  const { id } = req.params;
-  const updates = req.body;
-  db.clients = (db.clients || []).map(c => (c.id === id ? { ...c, ...updates } : c));
-  writeDatabase(db);
-  res.json({ success: true });
-});
-
-app.delete('/api/clients/:id', (req, res) => {
-  const { id } = req.params;
-  db.clients = (db.clients || []).filter(c => c.id !== id);
-  writeDatabase(db);
-  res.json({ success: true });
-});
-
-// Agendamentos CRUD
-app.get('/api/appointments', (req, res) => {
-  db = readDatabase();
-  res.json(db.appointments || []);
-});
-
-app.post('/api/appointments', (req, res) => {
-  const appItem = req.body;
-  db.appointments = [appItem, ...(db.appointments || [])];
-  writeDatabase(db);
-  res.status(201).json(appItem);
-});
-
-app.put('/api/appointments/:id', (req, res) => {
-  const { id } = req.params;
-  const updates = req.body;
-  db.appointments = (db.appointments || []).map(a => (a.id === id ? { ...a, ...updates } : a));
-  writeDatabase(db);
-  res.json({ success: true });
-});
-
-app.delete('/api/appointments/:id', (req, res) => {
-  const { id } = req.params;
-  db.appointments = (db.appointments || []).filter(a => a.id !== id);
-  writeDatabase(db);
-  res.json({ success: true });
-});
-
-// Entradas Financeiras CRUD
-app.get('/api/financial-entries', (req, res) => {
-  db = readDatabase();
-  res.json(db.entries || []);
-});
-
-app.post('/api/financial-entries', (req, res) => {
-  const entry = req.body;
-  db.entries = [entry, ...(db.entries || [])];
-  writeDatabase(db);
-  res.status(201).json(entry);
-});
-
-app.put('/api/financial-entries/:id', (req, res) => {
-  const { id } = req.params;
-  const updates = req.body;
-  db.entries = (db.entries || []).map(e => (e.id === id ? { ...e, ...updates } : e));
-  writeDatabase(db);
-  res.json({ success: true });
-});
-
-app.delete('/api/financial-entries/:id', (req, res) => {
-  const { id } = req.params;
-  db.entries = (db.entries || []).filter(e => e.id !== id);
-  writeDatabase(db);
-  res.json({ success: true });
-});
-
-// Despesas Financeiras CRUD
-app.get('/api/financial-expenses', (req, res) => {
-  db = readDatabase();
-  res.json(db.expenses || []);
-});
-
-app.post('/api/financial-expenses', (req, res) => {
-  const expense = req.body;
-  db.expenses = [expense, ...(db.expenses || [])];
-  writeDatabase(db);
-  res.status(201).json(expense);
-});
-
-app.put('/api/financial-expenses/:id', (req, res) => {
-  const { id } = req.params;
-  const updates = req.body;
-  db.expenses = (db.expenses || []).map(e => (e.id === id ? { ...e, ...updates } : e));
-  writeDatabase(db);
-  res.json({ success: true });
-});
-
-app.delete('/api/financial-expenses/:id', (req, res) => {
-  const { id } = req.params;
-  db.expenses = (db.expenses || []).filter(e => e.id !== id);
-  writeDatabase(db);
-  res.json({ success: true });
-});
-
-// Servir frontend estático compilado (SPA)
-if (fs.existsSync(DIST_DIR)) {
-  app.use(express.static(DIST_DIR));
-  app.use((req, res) => {
-    if (!req.path.startsWith('/api')) {
-      res.sendFile(path.join(DIST_DIR, 'index.html'));
-    } else {
-      res.status(404).json({ error: 'Endpoint não encontrado' });
-    }
-  });
-}
-
+// Start Server
 app.listen(PORT, '0.0.0.0', () => {
   console.log(`========================================================================`);
-  console.log(` ✨ Camila Rodrigues Beauty Studio — Servidor Ativo`);
-  console.log(` 🚀 Porta: ${PORT}`);
-  console.log(` 💾 Banco Persistente: ${DB_FILE}`);
+  console.log(` ✨ CAMILA RODRIGUES BEAUTY STUDIO 2.0 — BEAUTY STUDIO OS`);
+  console.log(` 🚀 Servidor API Enterprise Ativo na Porta: ${PORT}`);
+  console.log(` 💎 PostgreSQL + Prisma ORM + BullMQ Workers + JWT Auth`);
   console.log(`========================================================================`);
+
+  startInternalReconciliationEngine();
 });

@@ -1,0 +1,747 @@
+// ========================================================================
+// BEAUTY STUDIO OS 2.0 — PRISMA SCHEMA
+// Enterprise PostgreSQL Multi-Tenant Database Architecture
+// ========================================================================
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ------------------------------------------------------------------------
+// MULTI-TENANT & USERS
+// ------------------------------------------------------------------------
+
+model Organization {
+  id                  String   @id @default(uuid())
+  name                String   @db.VarChar(255)
+  slug                String   @unique @db.VarChar(100)
+  logo_url            String?  @db.Text
+  address             String?  @db.Text
+  phone               String?  @db.VarChar(50)
+  whatsapp            String?  @db.VarChar(50)
+  instagram           String?  @db.VarChar(100)
+  email               String?  @db.VarChar(255)
+  website             String?  @db.VarChar(255)
+  business_hours      Json?    // Mon-Sun schedule with lunch breaks
+  cancellation_policy String?  @db.Text
+  is_active           Boolean  @default(true)
+  created_at          DateTime @default(now())
+  updated_at          DateTime @updatedAt
+
+  users               User[]
+  service_categories  ServiceCategory[]
+  services            Service[]
+  payment_methods     PaymentMethod[]
+  expense_categories  ExpenseCategory[]
+  clients             Client[]
+  appointments        Appointment[]
+  financial_entries   FinancialEntry[]
+  financial_expenses  FinancialExpense[]
+  lash_charts         LashChart[]
+  inventory_items     InventoryItem[]
+  stock_movements     StockMovement[]
+  suppliers           Supplier[]
+  courses             Course[]
+  course_enrollments  CourseEnrollment[]
+  loyalty_accounts    LoyaltyAccount[]
+  notifications       Notification[]
+  audit_logs          AuditLog[]
+  google_connections  GoogleCalendarConnection[]
+  whatsapp_automations WhatsAppAutomation[]
+  whatsapp_logs       WhatsAppMessageLog[]
+
+  @@map("organizations")
+}
+
+enum UserRole {
+  OWNER
+  ADMIN
+  MANAGER
+  PROFESSIONAL
+  RECEPTIONIST
+  FINANCIAL
+}
+
+model User {
+  id              String        @id @default(uuid())
+  organization_id String
+  organization    Organization  @relation(fields: [organization_id], references: [id], onDelete: Cascade)
+  email           String        @unique @db.VarChar(255)
+  password_hash   String        @db.VarChar(255)
+  full_name       String        @db.VarChar(255)
+  role            UserRole      @default(ADMIN)
+  phone           String?       @db.VarChar(50)
+  avatar_url      String?       @db.Text
+  is_active       Boolean       @default(true)
+  last_login_at   DateTime?
+  created_at      DateTime      @default(now())
+  updated_at      DateTime      @updatedAt
+
+  refresh_tokens      RefreshToken[]
+  appointments        Appointment[]
+  lash_charts         LashChart[]
+  audit_logs          AuditLog[]
+  notifications       Notification[]
+  stock_movements     StockMovement[]
+  google_connections  GoogleCalendarConnection[]
+
+  @@index([organization_id])
+  @@map("users")
+}
+
+model RefreshToken {
+  id         String   @id @default(uuid())
+  user_id    String
+  user       User     @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  token_hash String   @unique @db.VarChar(255)
+  expires_at DateTime
+  revoked_at DateTime?
+  created_at DateTime @default(now())
+
+  @@index([user_id])
+  @@map("refresh_tokens")
+}
+
+// ------------------------------------------------------------------------
+// SERVICES & CATALOG
+// ------------------------------------------------------------------------
+
+model ServiceCategory {
+  id              String       @id @default(uuid())
+  organization_id String
+  organization    Organization @relation(fields: [organization_id], references: [id], onDelete: Cascade)
+  name            String       @db.VarChar(150)
+  description     String?      @db.Text
+  display_order   Int          @default(0)
+  is_active       Boolean      @default(true)
+  created_at      DateTime     @default(now())
+  updated_at      DateTime     @updatedAt
+
+  services        Service[]
+
+  @@index([organization_id])
+  @@map("service_categories")
+}
+
+model Service {
+  id                           String          @id @default(uuid())
+  organization_id              String
+  organization                 Organization    @relation(fields: [organization_id], references: [id], onDelete: Cascade)
+  category_id                  String?
+  category                     ServiceCategory? @relation(fields: [category_id], references: [id], onDelete: SetNull)
+  name                         String          @db.VarChar(200)
+  description                  String?         @db.Text
+  price_cents                  Int             // Integer cents (e.g. 15000 = R$ 150.00)
+  duration_minutes             Int             @default(120)
+  maintenance_price_cents      Int?            // Integer cents (e.g. 9500 = R$ 95.00)
+  maintenance_duration_minutes Int?            @default(90)
+  maintenance_interval_days    Int?            @default(21)
+  cost_price_cents             Int?            @default(0)
+  min_deposit_cents            Int?            @default(0)
+  is_active                    Boolean         @default(true)
+  is_public_booking            Boolean         @default(true)
+  display_order                Int             @default(0)
+  created_at                   DateTime        @default(now())
+  updated_at                   DateTime        @updatedAt
+
+  appointments                 Appointment[]
+  financial_entries            FinancialEntry[]
+
+  @@index([organization_id])
+  @@index([category_id])
+  @@map("services")
+}
+
+// ------------------------------------------------------------------------
+// CLIENTS & CRM 360
+// ------------------------------------------------------------------------
+
+enum ClientStatus {
+  ACTIVE
+  INACTIVE
+  VIP
+  BLOCKED
+}
+
+model Client {
+  id               String          @id @default(uuid())
+  organization_id  String
+  organization     Organization    @relation(fields: [organization_id], references: [id], onDelete: Cascade)
+  full_name        String          @db.VarChar(255)
+  phone            String          @db.VarChar(50)
+  whatsapp         String?         @db.VarChar(50)
+  email            String?         @db.VarChar(255)
+  birth_date       DateTime?       @db.Date
+  origin           String?         @db.VarChar(100) // Instagram, Indicação, Google, etc.
+  status           ClientStatus    @default(ACTIVE)
+  notes            String?         @db.Text
+  allergies        String?         @db.Text
+  total_spent_cents Int            @default(0)
+  total_visits     Int             @default(0)
+  first_visit_date DateTime?
+  last_visit_date  DateTime?
+  created_at       DateTime        @default(now())
+  updated_at       DateTime        @updatedAt
+
+  appointments     Appointment[]
+  financial_entries FinancialEntry[]
+  lash_charts      LashChart[]
+  loyalty_account  LoyaltyAccount?
+  whatsapp_logs    WhatsAppMessageLog[]
+
+  @@index([organization_id])
+  @@index([phone])
+  @@map("clients")
+}
+
+// ------------------------------------------------------------------------
+// APPOINTMENTS & AGENDA
+// ------------------------------------------------------------------------
+
+enum AppointmentStatus {
+  PENDING_CONFIRMATION
+  SCHEDULED
+  CONFIRMED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+  NO_SHOW
+  RESCHEDULED
+}
+
+enum AppointmentType {
+  APPLICATION
+  MAINTENANCE
+  REMOVAL
+  DESIGN_BROWS
+  TOUCH_UP
+  CONSULTATION
+}
+
+enum PaymentStatus {
+  PENDING
+  DEPOSIT_PAID
+  FULLY_PAID
+  REFUNDED
+}
+
+model Appointment {
+  id                   String            @id @default(uuid())
+  organization_id      String
+  organization         Organization      @relation(fields: [organization_id], references: [id], onDelete: Cascade)
+  client_id            String
+  client               Client            @relation(fields: [client_id], references: [id], onDelete: Restrict)
+  service_id           String
+  service              Service           @relation(fields: [service_id], references: [id], onDelete: Restrict)
+  professional_id      String?
+  professional         User?             @relation(fields: [professional_id], references: [id], onDelete: SetNull)
+  appointment_type     AppointmentType   @default(APPLICATION)
+  start_time           DateTime
+  end_time             DateTime
+  duration_minutes     Int
+  total_amount_cents   Int               // In cents
+  deposit_amount_cents Int               @default(0)
+  remaining_cents      Int               // In cents
+  payment_status       PaymentStatus     @default(PENDING)
+  payment_method_id    String?
+  payment_method       PaymentMethod?    @relation(fields: [payment_method_id], references: [id], onDelete: SetNull)
+  status               AppointmentStatus @default(SCHEDULED)
+  notes                String?           @db.Text
+  cancellation_reason  String?           @db.Text
+  google_event_id      String?           @db.VarChar(255)
+  created_at           DateTime          @default(now())
+  updated_at           DateTime          @updatedAt
+
+  financial_entries    FinancialEntry[]
+  lash_chart           LashChart?
+  stock_movements      StockMovement[]
+
+  @@index([organization_id])
+  @@index([client_id])
+  @@index([service_id])
+  @@index([start_time, end_time])
+  @@map("appointments")
+}
+
+// ------------------------------------------------------------------------
+// LASH ANAMNESE & TECHNICAL CHART
+// ------------------------------------------------------------------------
+
+enum MappingStyle {
+  CAT_EYE
+  DOLL
+  SQUIRREL
+  NATURAL
+  OPEN_EYE
+  FOXY
+  WISPY
+}
+
+model LashChart {
+  id                  String       @id @default(uuid())
+  organization_id     String
+  organization        Organization @relation(fields: [organization_id], references: [id], onDelete: Cascade)
+  client_id           String
+  client              Client       @relation(fields: [client_id], references: [id], onDelete: Cascade)
+  appointment_id      String?      @unique
+  appointment         Appointment? @relation(fields: [appointment_id], references: [id], onDelete: SetNull)
+  professional_id     String?
+  professional        User?        @relation(fields: [professional_id], references: [id], onDelete: SetNull)
+  mapping_style       MappingStyle @default(NATURAL)
+  curve               String       @db.VarChar(20) // B, C, D, CC, L, M
+  thickness           String       @db.VarChar(20) // 0.05, 0.07, 0.10, 0.15, 0.20
+  length_min_mm       Int          @default(7)
+  length_max_mm       Int          @default(14)
+  glue_brand          String?      @db.VarChar(100)
+  glue_lot            String?      @db.VarChar(100)
+  room_humidity_pct   Int?
+  room_temperature_c  Int?
+  reported_allergies  String?      @db.Text
+  eye_sensitivities   String?      @db.Text
+  before_photo_url    String?      @db.Text
+  after_photo_url     String?      @db.Text
+  consent_signed      Boolean      @default(false)
+  consent_signed_at   DateTime?
+  consent_ip          String?      @db.VarChar(100)
+  notes               String?      @db.Text
+  created_at          DateTime     @default(now())
+  updated_at          DateTime     @updatedAt
+
+  @@index([organization_id])
+  @@index([client_id])
+  @@map("lash_charts")
+}
+
+// ------------------------------------------------------------------------
+// FINANCIAL ENGINE
+// ------------------------------------------------------------------------
+
+model PaymentMethod {
+  id              String       @id @default(uuid())
+  organization_id String
+  organization    Organization @relation(fields: [organization_id], references: [id], onDelete: Cascade)
+  name            String       @db.VarChar(100)
+  code            String       @db.VarChar(50) // pix, credit_card, debit_card, cash
+  fee_percentage  Decimal      @default(0.00) @db.Decimal(5, 2)
+  is_active       Boolean      @default(true)
+  created_at      DateTime     @default(now())
+  updated_at      DateTime     @updatedAt
+
+  appointments       Appointment[]
+  financial_entries  FinancialEntry[]
+  financial_expenses FinancialExpense[]
+
+  @@index([organization_id])
+  @@map("payment_methods")
+}
+
+enum EntryCategory {
+  SERVICE
+  PRODUCT
+  DEPOSIT
+  COURSE
+  SALE
+  OTHER
+}
+
+enum EntryStatus {
+  RECEIVED
+  PENDING
+  CANCELLED
+  REFUNDED
+}
+
+model FinancialEntry {
+  id                String         @id @default(uuid())
+  organization_id   String
+  organization      Organization   @relation(fields: [organization_id], references: [id], onDelete: Cascade)
+  client_id         String?
+  client            Client?        @relation(fields: [client_id], references: [id], onDelete: SetNull)
+  service_id        String?
+  service           Service?       @relation(fields: [service_id], references: [id], onDelete: SetNull)
+  appointment_id    String?
+  appointment       Appointment?   @relation(fields: [appointment_id], references: [id], onDelete: SetNull)
+  description       String         @db.VarChar(255)
+  category          EntryCategory  @default(SERVICE)
+  amount_cents      Int            // In integer cents
+  payment_method_id String?
+  payment_method    PaymentMethod? @relation(fields: [payment_method_id], references: [id], onDelete: SetNull)
+  date              DateTime       @db.Date
+  status            EntryStatus    @default(RECEIVED)
+  notes             String?        @db.Text
+  created_at        DateTime       @default(now())
+  updated_at        DateTime       @updatedAt
+
+  @@index([organization_id])
+  @@index([date])
+  @@index([appointment_id])
+  @@map("financial_entries")
+}
+
+enum CostType {
+  FIXED
+  VARIABLE
+}
+
+model ExpenseCategory {
+  id              String       @id @default(uuid())
+  organization_id String
+  organization    Organization @relation(fields: [organization_id], references: [id], onDelete: Cascade)
+  name            String       @db.VarChar(150)
+  cost_type       CostType     @default(VARIABLE)
+  is_active       Boolean      @default(true)
+  created_at      DateTime     @default(now())
+  updated_at      DateTime     @updatedAt
+
+  expenses        FinancialExpense[]
+
+  @@index([organization_id])
+  @@map("expense_categories")
+}
+
+enum ExpenseStatus {
+  PAID
+  PENDING
+  CANCELLED
+}
+
+enum RecurrenceType {
+  NONE
+  MONTHLY
+  YEARLY
+}
+
+model FinancialExpense {
+  id                String          @id @default(uuid())
+  organization_id   String
+  organization      Organization    @relation(fields: [organization_id], references: [id], onDelete: Cascade)
+  category_id       String?
+  category          ExpenseCategory? @relation(fields: [category_id], references: [id], onDelete: SetNull)
+  supplier_id       String?
+  supplier          Supplier?       @relation(fields: [supplier_id], references: [id], onDelete: SetNull)
+  description       String          @db.VarChar(255)
+  amount_cents      Int             // In integer cents
+  payment_method_id String?
+  payment_method    PaymentMethod?  @relation(fields: [payment_method_id], references: [id], onDelete: SetNull)
+  date              DateTime        @db.Date
+  due_date          DateTime?       @db.Date
+  paid_date         DateTime?       @db.Date
+  recurrence        RecurrenceType  @default(NONE)
+  status            ExpenseStatus   @default(PAID)
+  notes             String?         @db.Text
+  created_at        DateTime        @default(now())
+  updated_at        DateTime        @updatedAt
+
+  @@index([organization_id])
+  @@index([date])
+  @@index([due_date])
+  @@map("financial_expenses")
+}
+
+// ------------------------------------------------------------------------
+// INVENTORY & SUPPLIERS
+// ------------------------------------------------------------------------
+
+enum InventoryCategory {
+  LASHES
+  GLUE
+  PADS
+  DISPOSABLES
+  CHEMICALS
+  RESALE_PRODUCTS
+  EQUIPMENT
+  OTHER
+}
+
+model InventoryItem {
+  id               String            @id @default(uuid())
+  organization_id  String
+  organization     Organization      @relation(fields: [organization_id], references: [id], onDelete: Cascade)
+  supplier_id      String?
+  supplier         Supplier?         @relation(fields: [supplier_id], references: [id], onDelete: SetNull)
+  name             String            @db.VarChar(200)
+  sku              String?           @db.VarChar(100)
+  category         InventoryCategory @default(LASHES)
+  quantity         Decimal           @default(0) @db.Decimal(10, 2)
+  unit             String            @default("un") @db.VarChar(20)
+  min_quantity     Decimal           @default(5) @db.Decimal(10, 2)
+  cost_price_cents Int               @default(0)
+  sale_price_cents Int?
+  lot_number       String?           @db.VarChar(100)
+  expiration_date  DateTime?         @db.Date
+  opened_at        DateTime?
+  is_active        Boolean           @default(true)
+  created_at       DateTime          @default(now())
+  updated_at       DateTime          @updatedAt
+
+  movements        StockMovement[]
+
+  @@index([organization_id])
+  @@map("inventory_items")
+}
+
+enum StockMovementType {
+  IN
+  OUT
+  ADJUSTMENT
+  WASTE
+  PROCEDURE_USE
+}
+
+model StockMovement {
+  id                String            @id @default(uuid())
+  organization_id   String
+  organization      Organization      @relation(fields: [organization_id], references: [id], onDelete: Cascade)
+  inventory_item_id String
+  inventory_item    InventoryItem     @relation(fields: [inventory_item_id], references: [id], onDelete: Cascade)
+  appointment_id    String?
+  appointment       Appointment?      @relation(fields: [appointment_id], references: [id], onDelete: SetNull)
+  user_id           String?
+  user              User?             @relation(fields: [user_id], references: [id], onDelete: SetNull)
+  movement_type     StockMovementType @default(PROCEDURE_USE)
+  quantity          Decimal           @db.Decimal(10, 2)
+  unit_cost_cents   Int?
+  notes             String?           @db.Text
+  created_at        DateTime          @default(now())
+
+  @@index([organization_id])
+  @@index([inventory_item_id])
+  @@map("stock_movements")
+}
+
+model Supplier {
+  id              String             @id @default(uuid())
+  organization_id String
+  organization    Organization       @relation(fields: [organization_id], references: [id], onDelete: Cascade)
+  name            String             @db.VarChar(200)
+  company_name    String?            @db.VarChar(200)
+  contact_name    String?            @db.VarChar(150)
+  phone           String?            @db.VarChar(50)
+  whatsapp        String?            @db.VarChar(50)
+  email           String?            @db.VarChar(255)
+  notes           String?            @db.Text
+  is_active       Boolean            @default(true)
+  created_at      DateTime           @default(now())
+  updated_at      DateTime           @updatedAt
+
+  inventory_items InventoryItem[]
+  expenses        FinancialExpense[]
+
+  @@index([organization_id])
+  @@map("suppliers")
+}
+
+// ------------------------------------------------------------------------
+// COURSES & MENTORSHIPS
+// ------------------------------------------------------------------------
+
+model Course {
+  id              String             @id @default(uuid())
+  organization_id String
+  organization    Organization       @relation(fields: [organization_id], references: [id], onDelete: Cascade)
+  title           String             @db.VarChar(200)
+  description     String?            @db.Text
+  category        String             @default("Iniciante") @db.VarChar(100)
+  price_cents     Int                // In cents
+  max_students    Int                @default(4)
+  duration_hours  Int                @default(16)
+  is_active       Boolean            @default(true)
+  created_at      DateTime           @default(now())
+  updated_at      DateTime           @updatedAt
+
+  enrollments     CourseEnrollment[]
+
+  @@index([organization_id])
+  @@map("courses")
+}
+
+enum EnrollmentStatus {
+  ENROLLED
+  CONFIRMED
+  COMPLETED
+  CANCELLED
+}
+
+model CourseEnrollment {
+  id                 String           @id @default(uuid())
+  organization_id    String
+  organization       Organization     @relation(fields: [organization_id], references: [id], onDelete: Cascade)
+  course_id          String
+  course             Course           @relation(fields: [course_id], references: [id], onDelete: Cascade)
+  student_name       String           @db.VarChar(255)
+  student_phone      String           @db.VarChar(50)
+  student_email      String?          @db.VarChar(255)
+  total_amount_cents Int
+  paid_amount_cents  Int              @default(0)
+  status             EnrollmentStatus @default(ENROLLED)
+  certificate_issued Boolean          @default(false)
+  certificate_code   String?          @db.VarChar(100)
+  created_at         DateTime         @default(now())
+  updated_at         DateTime         @updatedAt
+
+  @@index([organization_id])
+  @@index([course_id])
+  @@map("course_enrollments")
+}
+
+// ------------------------------------------------------------------------
+// LOYALTY & REWARDS
+// ------------------------------------------------------------------------
+
+enum LoyaltyTier {
+  STANDARD
+  SILVER
+  GOLD
+  VIP
+}
+
+model LoyaltyAccount {
+  id                   String        @id @default(uuid())
+  organization_id      String
+  organization         Organization  @relation(fields: [organization_id], references: [id], onDelete: Cascade)
+  client_id            String        @unique
+  client               Client        @relation(fields: [client_id], references: [id], onDelete: Cascade)
+  points_balance       Int           @default(0)
+  total_points_earned  Int           @default(0)
+  tier                 LoyaltyTier   @default(STANDARD)
+  created_at           DateTime      @default(now())
+  updated_at           DateTime      @updatedAt
+
+  @@index([organization_id])
+  @@map("loyalty_accounts")
+}
+
+// ------------------------------------------------------------------------
+// NOTIFICATIONS & AUDIT
+// ------------------------------------------------------------------------
+
+enum NotificationType {
+  REMINDER
+  ALERT
+  FINANCIAL
+  SYSTEM
+}
+
+model Notification {
+  id              String           @id @default(uuid())
+  organization_id String
+  organization    Organization     @relation(fields: [organization_id], references: [id], onDelete: Cascade)
+  user_id         String?
+  user            User?            @relation(fields: [user_id], references: [id], onDelete: SetNull)
+  title           String           @db.VarChar(200)
+  message         String           @db.Text
+  type            NotificationType @default(SYSTEM)
+  is_read         Boolean          @default(false)
+  action_url      String?          @db.VarChar(255)
+  created_at      DateTime         @default(now())
+
+  @@index([organization_id])
+  @@index([user_id])
+  @@map("notifications")
+}
+
+enum AuditAction {
+  CREATE
+  UPDATE
+  DELETE
+  VIEW
+  EXPORT
+  LOGIN
+  LOGOUT
+}
+
+model AuditLog {
+  id              String       @id @default(uuid())
+  organization_id String
+  organization    Organization @relation(fields: [organization_id], references: [id], onDelete: Cascade)
+  user_id         String?
+  user            User?        @relation(fields: [user_id], references: [id], onDelete: SetNull)
+  actor_name      String       @db.VarChar(255)
+  entity_type     String       @db.VarChar(100)
+  entity_id       String?      @db.VarChar(100)
+  action          AuditAction  @default(VIEW)
+  old_values      Json?
+  new_values      Json?
+  ip_address      String?      @db.VarChar(100)
+  created_at      DateTime     @default(now())
+
+  @@index([organization_id])
+  @@index([entity_type])
+  @@index([created_at])
+  @@map("audit_logs")
+}
+
+// ------------------------------------------------------------------------
+// THIRD-PARTY INTEGRATIONS
+// ------------------------------------------------------------------------
+
+model GoogleCalendarConnection {
+  id                   String       @id @default(uuid())
+  organization_id      String
+  organization         Organization @relation(fields: [organization_id], references: [id], onDelete: Cascade)
+  user_id              String
+  user                 User         @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  is_connected         Boolean      @default(false)
+  google_account_email String?      @db.VarChar(255)
+  access_token         String?      @db.Text
+  refresh_token        String?      @db.Text
+  token_expires_at     DateTime?
+  calendar_id          String?      @db.VarChar(255)
+  last_sync_at         DateTime?
+  sync_status          String?      @db.VarChar(50) // success, error, in_progress
+  sync_message         String?      @db.Text
+  created_at           DateTime     @default(now())
+  updated_at           DateTime     @updatedAt
+
+  @@index([organization_id])
+  @@index([user_id])
+  @@map("google_calendar_connections")
+}
+
+enum WhatsAppTemplateType {
+  CONFIRMATION_REQUEST
+  REMINDER_24H
+  REMINDER_2H
+  MAINTENANCE_DUE
+  POST_SERVICE_CARE
+  DEPOSIT_REQUEST
+  BIRTHDAY_GREETING
+  WAITLIST_ALERT
+}
+
+model WhatsAppAutomation {
+  id               String               @id @default(uuid())
+  organization_id  String
+  organization     Organization         @relation(fields: [organization_id], references: [id], onDelete: Cascade)
+  template_type    WhatsAppTemplateType
+  is_enabled       Boolean              @default(true)
+  timing_hours     Int                  @default(24)
+  message_template String               @db.Text
+  created_at       DateTime             @default(now())
+  updated_at       DateTime             @updatedAt
+
+  @@unique([organization_id, template_type])
+  @@map("whatsapp_automations")
+}
+
+model WhatsAppMessageLog {
+  id               String               @id @default(uuid())
+  organization_id  String
+  organization     Organization         @relation(fields: [organization_id], references: [id], onDelete: Cascade)
+  client_id        String?
+  client           Client?              @relation(fields: [client_id], references: [id], onDelete: SetNull)
+  phone            String               @db.VarChar(50)
+  template_type    WhatsAppTemplateType
+  status           String               @default("sent") @db.VarChar(50) // queued, sent, delivered, failed
+  response_payload Json?
+  sent_at          DateTime             @default(now())
+
+  @@index([organization_id])
+  @@index([phone])
+  @@map("whatsapp_message_logs")
+}

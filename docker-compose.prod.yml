@@ -1,0 +1,156 @@
+# ========================================================================
+# BEAUTY STUDIO OS 2.0 — DOCKER COMPOSE PRODUÇÃO
+# Domínio: https://camilalash.luanchaves.com.br
+# ========================================================================
+
+version: '3.8'
+
+services:
+  # 1. Banco de Dados Relacional PostgreSQL 16
+  camilalash_postgres:
+    image: postgres:16-alpine
+    container_name: camilalash_postgres_prod
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-camilalash_prod}
+      POSTGRES_USER: ${POSTGRES_USER:-camilalash_admin}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-camilalash_secure_pass_2026}
+      PGDATA: /var/lib/postgresql/data/pgdata
+    volumes:
+      - camilalash_pgdata_prod:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-camilalash_admin} -d ${POSTGRES_DB:-camilalash_prod}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - camilalash_net_prod
+    deploy:
+      resources:
+        limits:
+          memory: 1G
+          cpus: '1.0'
+
+  # 2. Redis 7 para Filas BullMQ e Rate Limiting
+  camilalash_redis:
+    image: redis:7-alpine
+    container_name: camilalash_redis_prod
+    restart: unless-stopped
+    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD:-camilalash_redis_pass_2026}
+    volumes:
+      - camilalash_redisdata_prod:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD:-camilalash_redis_pass_2026}", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - camilalash_net_prod
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+          cpus: '0.5'
+
+  # 3. Backend API Express + Frontend SPA Vite
+  camilalash_api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: camilalash_api_prod
+    restart: unless-stopped
+    ports:
+      - "${PORT:-8181}:80"
+    environment:
+      NODE_ENV: production
+      PORT: 80
+      DATABASE_URL: postgresql://${POSTGRES_USER:-camilalash_admin}:${POSTGRES_PASSWORD:-camilalash_secure_pass_2026}@camilalash_postgres:5432/${POSTGRES_DB:-camilalash_prod}?schema=public
+      REDIS_URL: redis://:${REDIS_PASSWORD:-camilalash_redis_pass_2026}@camilalash_redis:6379
+      JWT_SECRET: ${JWT_SECRET:-camilalash_enterprise_jwt_secret_super_secure_key_2026}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:-camilalash_refresh_secret_key_2026}
+      CORS_ORIGIN: "https://camilalash.luanchaves.com.br,http://localhost:8181"
+      TIMEZONE: America/Sao_Paulo
+    depends_on:
+      camilalash_postgres:
+        condition: service_healthy
+      camilalash_redis:
+        condition: service_healthy
+    networks:
+      - camilalash_net_prod
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+          cpus: '1.0'
+
+  # 4. Background Worker BullMQ (WhatsApp & Lembretes)
+  camilalash_worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: camilalash_worker_prod
+    restart: unless-stopped
+    command: ["node", "server/worker.js"]
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgresql://${POSTGRES_USER:-camilalash_admin}:${POSTGRES_PASSWORD:-camilalash_secure_pass_2026}@camilalash_postgres:5432/${POSTGRES_DB:-camilalash_prod}?schema=public
+      REDIS_URL: redis://:${REDIS_PASSWORD:-camilalash_redis_pass_2026}@camilalash_redis:6379
+      TIMEZONE: America/Sao_Paulo
+    depends_on:
+      camilalash_postgres:
+        condition: service_healthy
+      camilalash_redis:
+        condition: service_healthy
+    networks:
+      - camilalash_net_prod
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+          cpus: '0.5'
+
+  # 5. Cloudflare Tunnel Connector
+  camilalash_cloudflared:
+    image: cloudflare/cloudflared:latest
+    container_name: camilalash_cloudflared_prod
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-}
+    networks:
+      - camilalash_net_prod
+    depends_on:
+      - camilalash_api
+
+  # 6. Backup Automatizado Diário
+  camilalash_backup:
+    image: prodrigestivill/postgres-backup-local:16
+    container_name: camilalash_backup_prod
+    restart: unless-stopped
+    environment:
+      POSTGRES_HOST: camilalash_postgres
+      POSTGRES_DB: ${POSTGRES_DB:-camilalash_prod}
+      POSTGRES_USER: ${POSTGRES_USER:-camilalash_admin}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-camilalash_secure_pass_2026}
+      SCHEDULE: "@daily"
+      BACKUP_KEEP_DAYS: 14
+      BACKUP_KEEP_WEEKS: 4
+      BACKUP_KEEP_MONTHS: 6
+      HEALTHCHECK_PORT: 8080
+    volumes:
+      - ./backups/prod:/backups
+    depends_on:
+      camilalash_postgres:
+        condition: service_healthy
+    networks:
+      - camilalash_net_prod
+
+volumes:
+  camilalash_pgdata_prod:
+    driver: local
+  camilalash_redisdata_prod:
+    driver: local
+
+networks:
+  camilalash_net_prod:
+    driver: bridge

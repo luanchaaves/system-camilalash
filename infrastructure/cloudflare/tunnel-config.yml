@@ -1,0 +1,24 @@
+# ========================================================================
+# BEAUTY STUDIO OS 2.0 — CLOUDFLARE ZERO TRUST TUNNEL CONFIG
+# ========================================================================
+
+tunnel: camilalash-production-tunnel
+credentials-file: /etc/cloudflared/credentials.json
+
+ingress:
+  # Ambiente de Produção Oficial
+  - hostname: camilalash.luanchaves.com.br
+    service: http://camilalash_api:80
+    originRequest:
+      connectTimeout: 30s
+      noTLSVerify: true
+
+  # Ambiente de Homologação (HML)
+  - hostname: camilalash-hml.luanchaves.com.br
+    service: http://camilalash_api_hml:80
+    originRequest:
+      connectTimeout: 30s
+      noTLSVerify: true
+
+  # Catchall 404
+  - service: http_status:404

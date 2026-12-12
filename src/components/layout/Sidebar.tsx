@@ -1,5 +1,5 @@
 // ========================================================================
-// SISTEMA DE GESTÃO — CAMILA RODRIGUES BEAUTY STUDIO
+// SISTEMA DE GESTÃO — CAMILA RODRIGUES BEAUTY STUDIO 2.0 (BEAUTY STUDIO OS)
 // Component: Sidebar.tsx
 // ========================================================================
 
@@ -10,22 +10,33 @@ import {
   LayoutDashboard,
   Calendar,
   Users,
+  FileSpreadsheet,
   Sparkles,
+  Package,
+  Calculator,
+  Crown,
+  GraduationCap,
   DollarSign,
   BarChart3,
   Settings,
   ShieldCheck,
   ExternalLink,
+  Globe
 } from 'lucide-react';
 
 export const Sidebar: React.FC = () => {
-  const navItems = [
+  const mainNavItems = [
     { name: 'Dashboard', path: '/', icon: LayoutDashboard },
     { name: 'Agenda & Atendimentos', path: '/agenda', icon: Calendar },
     { name: 'Clientes & Visagismo', path: '/clientes', icon: Users },
+    { name: 'Ficha Lash & Anamnese', path: '/prontuario', icon: FileSpreadsheet },
     { name: 'Serviços & Procedimentos', path: '/servicos', icon: Sparkles },
-    { name: 'Financeiro & Fluxo', path: '/financeiro', icon: DollarSign },
-    { name: 'Relatórios & Exportação', path: '/relatorios', icon: BarChart3 },
+    { name: 'Estoque & Insumos', path: '/estoque', icon: Package },
+    { name: 'Engenharia de Preços', path: '/precificacao', icon: Calculator },
+    { name: 'Clube VIP & Fidelidade', path: '/fidelidade', icon: Crown },
+    { name: 'Lash Academy & Cursos', path: '/cursos', icon: GraduationCap },
+    { name: 'Financeiro & DRE', path: '/financeiro', icon: DollarSign },
+    { name: 'Relatórios Gerenciais', path: '/relatorios', icon: BarChart3 },
     { name: 'Configurações do Studio', path: '/configuracoes', icon: Settings },
   ];
 
@@ -42,17 +53,17 @@ export const Sidebar: React.FC = () => {
             Camila Rodrigues
           </div>
           <div className="text-[10px] tracking-widest text-gold-600 dark:text-gold-400 font-semibold uppercase">
-            Beauty Studio Gestão
+            Beauty Studio OS 2.0
           </div>
         </div>
       </div>
 
       {/* Navigation List */}
-      <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
-        <div className="px-3 pb-2 text-[10px] font-bold uppercase tracking-wider text-studio-muted/70 dark:text-champagne-400/60">
-          Menu Principal
+      <nav className="flex-1 px-3 py-3 space-y-1 overflow-y-auto">
+        <div className="px-3 pb-1.5 text-[10px] font-bold uppercase tracking-wider text-studio-muted/70 dark:text-champagne-400/60">
+          Módulos Operacionais
         </div>
-        {navItems.map(item => {
+        {mainNavItems.map(item => {
           const Icon = item.icon;
           return (
             <NavLink
@@ -61,7 +72,7 @@ export const Sidebar: React.FC = () => {
               end={item.path === '/'}
               className={({ isActive }) =>
                 clsx(
-                  'flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all duration-200 group',
+                  'flex items-center gap-3 px-3 py-2 rounded-xl text-xs font-semibold transition-all duration-200 group',
                   isActive
                     ? 'bg-gradient-to-r from-gold-500 to-gold-600 text-white shadow-lux'
                     : 'text-studio-text/80 dark:text-champagne-200 hover:bg-champagne-200/60 dark:hover:bg-studio-darkBorder/60 hover:text-studio-text dark:hover:text-champagne-100'
@@ -72,11 +83,11 @@ export const Sidebar: React.FC = () => {
                 <>
                   <Icon
                     className={clsx(
-                      'w-4 h-4 transition-transform group-hover:scale-110',
+                      'w-4 h-4 transition-transform group-hover:scale-110 shrink-0',
                       isActive ? 'text-white' : 'text-gold-600 dark:text-gold-400'
                     )}
                   />
-                  <span>{item.name}</span>
+                  <span className="truncate">{item.name}</span>
                 </>
               )}
             </NavLink>
@@ -84,24 +95,34 @@ export const Sidebar: React.FC = () => {
         })}
       </nav>
 
-      {/* Footer info box */}
-      <div className="p-4 m-3 rounded-2xl bg-gradient-to-b from-champagne-200/50 to-champagne-100/50 dark:from-studio-darkBorder/40 dark:to-studio-darkBg/60 border border-champagne-300/80 dark:border-studio-darkBorder text-center">
-        <div className="flex items-center justify-center gap-1.5 text-xs font-bold text-gold-700 dark:text-gold-300">
-          <ShieldCheck className="w-4 h-4" />
-          <span>Sistema Seguro</span>
+      {/* Footer Links & Info */}
+      <div className="p-3 m-3 rounded-2xl bg-gradient-to-b from-champagne-200/50 to-champagne-100/50 dark:from-studio-darkBorder/40 dark:to-studio-darkBg/60 border border-champagne-300/80 dark:border-studio-darkBorder text-center space-y-2">
+        <div className="flex items-center justify-center gap-1.5 text-[11px] font-bold text-gold-700 dark:text-gold-300">
+          <ShieldCheck className="w-3.5 h-3.5" />
+          <span>PostgreSQL + Redis Ativos</span>
         </div>
-        <p className="text-[10px] text-studio-muted dark:text-champagne-400 mt-1">
-          Dados criptografados e sincronizados com PostgreSQL Supabase.
-        </p>
-        <a
-          href="https://camilarodriguesbeauty.netlify.app/"
-          target="_blank"
-          rel="noreferrer"
-          className="mt-3 inline-flex items-center justify-center gap-1.5 w-full py-1.5 px-2.5 rounded-lg text-[10px] font-bold bg-white dark:bg-studio-darkCard text-studio-text dark:text-champagne-200 hover:text-gold-600 border border-champagne-300 dark:border-studio-darkBorder shadow-xs transition-colors"
-        >
-          <span>Acessar Site do Studio</span>
-          <ExternalLink className="w-3 h-3" />
-        </a>
+        
+        <div className="grid grid-cols-2 gap-1.5">
+          <a
+            href="/agendar"
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex items-center justify-center gap-1 py-1.5 px-2 rounded-lg text-[9px] font-bold bg-white dark:bg-studio-darkCard text-studio-text dark:text-champagne-200 hover:text-gold-600 border border-champagne-300 dark:border-studio-darkBorder shadow-xs transition-colors"
+          >
+            <Globe className="w-3 h-3 text-gold-500" />
+            <span>Ver /agendar</span>
+          </a>
+
+          <a
+            href="https://camilarodriguesbeauty.netlify.app/"
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex items-center justify-center gap-1 py-1.5 px-2 rounded-lg text-[9px] font-bold bg-white dark:bg-studio-darkCard text-studio-text dark:text-champagne-200 hover:text-gold-600 border border-champagne-300 dark:border-studio-darkBorder shadow-xs transition-colors"
+          >
+            <ExternalLink className="w-3 h-3 text-gold-500" />
+            <span>Site Oficial</span>
+          </a>
+        </div>
       </div>
 
     </aside>

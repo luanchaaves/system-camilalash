@@ -1,0 +1,113 @@
+# ========================================================================
+# BEAUTY STUDIO OS 2.0 — DOCKER COMPOSE HOMOLOGAÇÃO
+# Domínio: https://camilalash-hml.luanchaves.com.br
+# ========================================================================
+
+version: '3.8'
+
+services:
+  # 1. Banco de Dados Relacional PostgreSQL 16 (HML)
+  camilalash_postgres_hml:
+    image: postgres:16-alpine
+    container_name: camilalash_postgres_hml
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB_HML:-camilalash_hml}
+      POSTGRES_USER: ${POSTGRES_USER_HML:-camilalash_hml_admin}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD_HML:-camilalash_hml_pass_2026}
+      PGDATA: /var/lib/postgresql/data/pgdata
+    volumes:
+      - camilalash_pgdata_hml:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER_HML:-camilalash_hml_admin} -d ${POSTGRES_DB_HML:-camilalash_hml}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - camilalash_net_hml
+
+  # 2. Redis 7 para Filas BullMQ (HML)
+  camilalash_redis_hml:
+    image: redis:7-alpine
+    container_name: camilalash_redis_hml
+    restart: unless-stopped
+    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD_HML:-camilalash_redis_hml_pass_2026}
+    volumes:
+      - camilalash_redisdata_hml:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD_HML:-camilalash_redis_hml_pass_2026}", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - camilalash_net_hml
+
+  # 3. Backend API Express + Frontend SPA Vite (HML)
+  camilalash_api_hml:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: camilalash_api_hml
+    restart: unless-stopped
+    ports:
+      - "${PORT_HML:-8182}:80"
+    environment:
+      NODE_ENV: staging
+      PORT: 80
+      DATABASE_URL: postgresql://${POSTGRES_USER_HML:-camilalash_hml_admin}:${POSTGRES_PASSWORD_HML:-camilalash_hml_pass_2026}@camilalash_postgres_hml:5432/${POSTGRES_DB_HML:-camilalash_hml}?schema=public
+      REDIS_URL: redis://:${REDIS_PASSWORD_HML:-camilalash_redis_hml_pass_2026}@camilalash_redis_hml:6379
+      JWT_SECRET: ${JWT_SECRET_HML:-camilalash_hml_jwt_secret_key_2026}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET_HML:-camilalash_hml_refresh_secret_key_2026}
+      CORS_ORIGIN: "https://camilalash-hml.luanchaves.com.br,http://localhost:8182"
+      TIMEZONE: America/Sao_Paulo
+    depends_on:
+      camilalash_postgres_hml:
+        condition: service_healthy
+      camilalash_redis_hml:
+        condition: service_healthy
+    networks:
+      - camilalash_net_hml
+
+  # 4. Background Worker BullMQ (HML)
+  camilalash_worker_hml:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: camilalash_worker_hml
+    restart: unless-stopped
+    command: ["node", "server/worker.js"]
+    environment:
+      NODE_ENV: staging
+      DATABASE_URL: postgresql://${POSTGRES_USER_HML:-camilalash_hml_admin}:${POSTGRES_PASSWORD_HML:-camilalash_hml_pass_2026}@camilalash_postgres_hml:5432/${POSTGRES_DB_HML:-camilalash_hml}?schema=public
+      REDIS_URL: redis://:${REDIS_PASSWORD_HML:-camilalash_redis_hml_pass_2026}@camilalash_redis_hml:6379
+      TIMEZONE: America/Sao_Paulo
+    depends_on:
+      camilalash_postgres_hml:
+        condition: service_healthy
+      camilalash_redis_hml:
+        condition: service_healthy
+    networks:
+      - camilalash_net_hml
+
+  # 5. Cloudflare Tunnel Connector (HML)
+  camilalash_cloudflared_hml:
+    image: cloudflare/cloudflared:latest
+    container_name: camilalash_cloudflared_hml
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN_HML:-}
+    networks:
+      - camilalash_net_hml
+    depends_on:
+      - camilalash_api_hml
+
+volumes:
+  camilalash_pgdata_hml:
+    driver: local
+  camilalash_redisdata_hml:
+    driver: local
+
+networks:
+  camilalash_net_hml:
+    driver: bridge

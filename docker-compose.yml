@@ -1,18 +1,61 @@
+# ========================================================================
+# BEAUTY STUDIO OS 2.0 — DOCKER COMPOSE LOCAL & DEVELOPMENT
+# ========================================================================
+
+version: '3.8'
+
 services:
-  camilalash-app:
+  camilalash_postgres:
+    image: postgres:16-alpine
+    container_name: camilalash_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-camilalash_dev}
+      POSTGRES_USER: ${POSTGRES_USER:-camilalash_admin}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-camilalash_dev_pass_2026}
+      PGDATA: /var/lib/postgresql/data/pgdata
+    ports:
+      - "5432:5432"
+    volumes:
+      - camilalash_pgdata_dev:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-camilalash_admin} -d ${POSTGRES_DB:-camilalash_dev}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  camilalash_redis:
+    image: redis:7-alpine
+    container_name: camilalash_redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - camilalash_redisdata_dev:/data
+
+  camilalash_app:
     build:
       context: .
       dockerfile: Dockerfile
-      args:
-        - VITE_SUPABASE_URL=${VITE_SUPABASE_URL:-}
-        - VITE_SUPABASE_ANON_KEY=${VITE_SUPABASE_ANON_KEY:-}
-    container_name: camilalash_management_system
+    container_name: camilalash_app
     restart: unless-stopped
     ports:
       - "${PORT:-8181}:80"
-    volumes:
-      - ./data:/app/data
     environment:
-      - NODE_ENV=production
-      - PORT=80
-      - DATA_DIR=/app/data
+      NODE_ENV: production
+      PORT: 80
+      DATABASE_URL: postgresql://${POSTGRES_USER:-camilalash_admin}:${POSTGRES_PASSWORD:-camilalash_dev_pass_2026}@camilalash_postgres:5432/${POSTGRES_DB:-camilalash_dev}?schema=public
+      REDIS_URL: redis://camilalash_redis:6379
+      JWT_SECRET: ${JWT_SECRET:-camilalash_super_dev_secret_2026}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:-camilalash_refresh_dev_secret_2026}
+    depends_on:
+      camilalash_postgres:
+        condition: service_healthy
+      camilalash_redis:
+        condition: service_started
+
+volumes:
+  camilalash_pgdata_dev:
+    driver: local
+  camilalash_redisdata_dev:
+    driver: local

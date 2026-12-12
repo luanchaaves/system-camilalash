@@ -1,51 +1,55 @@
 # ========================================================================
-# CAMILA RODRIGUES BEAUTY STUDIO — DOCKERFILE MULTI-STAGE
-# Node.js 20 Backend API + SPA Frontend + Banco Persistente no Disco
+# BEAUTY STUDIO OS 2.0 — DOCKERFILE MULTI-STAGE ENTERPRISE
+# Node.js 20 LTS + PostgreSQL Prisma Engine + BullMQ + Vite SPA
 # ========================================================================
 
-# --- ESTÁGIO 1: BUILD DO FRONTEND ---
-FROM node:20-alpine AS builder
-
+# --- ESTÁGIO 1: DEPENDÊNCIAS & COMPILAÇÃO PRISMA ---
+FROM node:20-alpine AS deps
 WORKDIR /app
 
-# Copia manifests e instala dependências de compilação
-COPY package.json package-lock.json ./
-RUN npm ci
+RUN apk add --no-cache libc6-compat openssl
 
-# Copia código-fonte e compila os assets estáticos do Vite
+COPY package.json package-lock.json ./
+COPY prisma ./prisma/
+
+RUN npm ci
+RUN npx prisma generate
+
+# --- ESTÁGIO 2: BUILD DO FRONTEND VITE ---
+FROM node:20-alpine AS builder
+WORKDIR /app
+
+COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 
-ARG VITE_SUPABASE_URL
-ARG VITE_SUPABASE_ANON_KEY
-
-ENV VITE_SUPABASE_URL=$VITE_SUPABASE_URL
-ENV VITE_SUPABASE_ANON_KEY=$VITE_SUPABASE_ANON_KEY
+ARG VITE_API_URL=""
+ENV VITE_API_URL=$VITE_API_URL
 
 RUN npm run build
 
-# --- ESTÁGIO 2: SERVIDOR DE PRODUÇÃO PERSISTENTE ---
+# --- ESTÁGIO 3: RUNNER DE PRODUÇÃO SLIM ---
 FROM node:20-alpine AS runner
-
 WORKDIR /app
 
-# Instala apenas dependências de produção necessárias
-COPY package.json package-lock.json ./
-RUN npm ci --only=production
-
-# Copia o backend do servidor e os arquivos compilados do frontend
-COPY server/ ./server/
-COPY --from=builder /app/dist ./dist
-
-# Cria e declara o diretório de dados persistentes do banco
-RUN mkdir -p /app/data
-VOLUME ["/app/data"]
+RUN apk add --no-cache openssl curl
 
 ENV NODE_ENV=production
 ENV PORT=80
-ENV DATA_DIR=/app/data
 
-# Expõe a porta 80 do container
+COPY package.json package-lock.json ./
+COPY --from=deps /app/node_modules ./node_modules
+COPY --from=deps /app/prisma ./prisma
+COPY server/ ./server/
+COPY --from=builder /app/dist ./dist
+
+# Usuário sem privilégios de root para segurança OWASP
+RUN addgroup -g 1001 -S nodejs && adduser -S nodejs -u 1001 -G nodejs
+RUN chown -R nodejs:nodejs /app
+USER nodejs
+
 EXPOSE 80
 
-# Inicia o servidor com o banco persistente
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+  CMD curl -f http://localhost:80/health || exit 1
+
 CMD ["node", "server/index.js"]
