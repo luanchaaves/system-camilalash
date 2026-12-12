@@ -28,8 +28,8 @@ services:
     deploy:
       resources:
         limits:
-          memory: 1G
-          cpus: '1.0'
+          memory: 2G
+          cpus: '2.0'
 
   # 2. Redis 7 para Filas BullMQ e Rate Limiting
   camilalash_redis:
@@ -49,8 +49,8 @@ services:
     deploy:
       resources:
         limits:
-          memory: 256M
-          cpus: '0.5'
+          memory: 512M
+          cpus: '1.0'
 
   # 3. Backend API Express + Frontend SPA Vite
   camilalash_api:
@@ -66,8 +66,10 @@ services:
       PORT: 80
       DATABASE_URL: postgresql://${POSTGRES_USER:-camilalash_admin}:${POSTGRES_PASSWORD:-camilalash_secure_pass_2026}@camilalash_postgres:5432/${POSTGRES_DB:-camilalash_prod}?schema=public
       REDIS_URL: redis://:${REDIS_PASSWORD:-camilalash_redis_pass_2026}@camilalash_redis:6379
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-camilalash_redis_pass_2026}
       JWT_SECRET: ${JWT_SECRET:-camilalash_enterprise_jwt_secret_super_secure_key_2026}
       JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:-camilalash_refresh_secret_key_2026}
+      REFRESH_TOKEN_SECRET: ${REFRESH_TOKEN_SECRET:-${JWT_REFRESH_SECRET:-camilalash_refresh_secret_key_2026}}
       CORS_ORIGIN: "https://camilalash.luanchaves.com.br,http://localhost:8181"
       TIMEZONE: America/Sao_Paulo
     depends_on:
@@ -80,8 +82,8 @@ services:
     deploy:
       resources:
         limits:
-          memory: 512M
-          cpus: '1.0'
+          memory: 2G
+          cpus: '2.0'
 
   # 4. Background Worker BullMQ (WhatsApp & Lembretes)
   camilalash_worker:
@@ -95,6 +97,7 @@ services:
       NODE_ENV: production
       DATABASE_URL: postgresql://${POSTGRES_USER:-camilalash_admin}:${POSTGRES_PASSWORD:-camilalash_secure_pass_2026}@camilalash_postgres:5432/${POSTGRES_DB:-camilalash_prod}?schema=public
       REDIS_URL: redis://:${REDIS_PASSWORD:-camilalash_redis_pass_2026}@camilalash_redis:6379
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-camilalash_redis_pass_2026}
       TIMEZONE: America/Sao_Paulo
     depends_on:
       camilalash_postgres:
@@ -106,8 +109,8 @@ services:
     deploy:
       resources:
         limits:
-          memory: 256M
-          cpus: '0.5'
+          memory: 512M
+          cpus: '1.0'
 
   # 5. Cloudflare Tunnel Connector
   camilalash_cloudflared:
@@ -133,9 +136,9 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-camilalash_admin}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-camilalash_secure_pass_2026}
       SCHEDULE: "@daily"
-      BACKUP_KEEP_DAYS: 14
-      BACKUP_KEEP_WEEKS: 4
-      BACKUP_KEEP_MONTHS: 6
+      BACKUP_KEEP_DAYS: 30
+      BACKUP_KEEP_WEEKS: 8
+      BACKUP_KEEP_MONTHS: 12
       HEALTHCHECK_PORT: 8080
     volumes:
       - ./backups/prod:/backups

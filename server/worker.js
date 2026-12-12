@@ -7,17 +7,29 @@ import { Queue, Worker } from 'bullmq';
 import IORedis from 'ioredis';
 import prisma from './lib/prisma.js';
 
-const REDIS_HOST = process.env.REDIS_HOST || 'localhost';
-const REDIS_PORT = Number(process.env.REDIS_PORT || 6379);
-
 let connection = null;
 
 try {
-  connection = new IORedis({
-    host: REDIS_HOST,
-    port: REDIS_PORT,
-    maxRetriesPerRequest: null,
-    lazyConnect: true,
+  const redisUrl = process.env.REDIS_URL;
+  if (redisUrl) {
+    connection = new IORedis(redisUrl, {
+      maxRetriesPerRequest: null,
+      lazyConnect: true,
+      enableOfflineQueue: false,
+    });
+  } else {
+    connection = new IORedis({
+      host: process.env.REDIS_HOST || 'localhost',
+      port: Number(process.env.REDIS_PORT || 6379),
+      password: process.env.REDIS_PASSWORD || undefined,
+      maxRetriesPerRequest: null,
+      lazyConnect: true,
+      enableOfflineQueue: false,
+    });
+  }
+
+  connection.on('error', (err) => {
+    console.warn('[WORKER] Redis connection notice:', err.message);
   });
 } catch (e) {
   console.warn('[WORKER] Redis connection skipped in standalone mode:', e.message);
