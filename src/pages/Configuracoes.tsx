@@ -236,14 +236,14 @@ export const Configuracoes: React.FC = () => {
             <Input
               label="Nome Oficial do Studio *"
               required
-              value={studioSettings.studio_name}
+              value={studioSettings.studio_name ?? ''}
               onChange={e => setStudioSettings({ ...studioSettings, studio_name: e.target.value })}
             />
 
             <Input
               label="Endereço Completo do Studio *"
               required
-              value={studioSettings.address}
+              value={studioSettings.address ?? ''}
               onChange={e => setStudioSettings({ ...studioSettings, address: e.target.value })}
             />
 
@@ -251,12 +251,12 @@ export const Configuracoes: React.FC = () => {
               <Input
                 label="WhatsApp Comercial *"
                 required
-                value={studioSettings.whatsapp}
+                value={studioSettings.whatsapp ?? ''}
                 onChange={e => setStudioSettings({ ...studioSettings, whatsapp: e.target.value })}
               />
               <Input
                 label="Instagram Profissional"
-                value={studioSettings.instagram}
+                value={studioSettings.instagram ?? ''}
                 onChange={e => setStudioSettings({ ...studioSettings, instagram: e.target.value })}
               />
             </div>
@@ -265,12 +265,12 @@ export const Configuracoes: React.FC = () => {
               <Input
                 label="E-mail de Contato"
                 type="email"
-                value={studioSettings.email}
+                value={studioSettings.email ?? ''}
                 onChange={e => setStudioSettings({ ...studioSettings, email: e.target.value })}
               />
               <Input
                 label="Telefone Fixo"
-                value={studioSettings.phone}
+                value={studioSettings.phone ?? ''}
                 onChange={e => setStudioSettings({ ...studioSettings, phone: e.target.value })}
               />
             </div>
