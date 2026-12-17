@@ -12,8 +12,8 @@ router.use(authenticate);
 
 const VALID_ENTRY_CATEGORIES = new Set(['SERVICE', 'DEPOSIT', 'PRODUCT', 'COURSE', 'SALE', 'OTHER']);
 const VALID_ENTRY_STATUSES = new Set(['PENDING', 'RECEIVED', 'REFUNDED', 'CANCELLED']);
-const VALID_EXPENSE_STATUSES = new Set(['PENDING', 'PAID', 'OVERDUE', 'CANCELLED']);
-const VALID_RECURRENCE = new Set(['NONE', 'WEEKLY', 'MONTHLY', 'YEARLY']);
+const VALID_EXPENSE_STATUSES = new Set(['PENDING', 'PAID', 'CANCELLED']);
+const VALID_RECURRENCE = new Set(['NONE', 'MONTHLY', 'YEARLY']);
 const VALID_COST_TYPES = new Set(['FIXED', 'VARIABLE']);
 
 function parsePositiveCents(body) {
@@ -111,7 +111,7 @@ router.get('/overview', async (req, res) => {
       prisma.financialExpense.findMany({
         where: {
           organization_id: orgId,
-          status: { in: ['PENDING', 'OVERDUE'] },
+          status: 'PENDING',
         },
       }),
       prisma.appointment.count({

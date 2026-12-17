@@ -407,7 +407,65 @@ async function runTests() {
     body: { description: 'Neg', amount: -50 },
   });
   assert.equal(negEntry.status, 400, 'Negative financial entry must be rejected');
-  console.log('✅ 7. Financial Engine (20x Concurrent Payments, Post-Restart DB Idempotency, Refund & Guards) passed');
+
+  // Verify /api/finance/overview, /api/finance/dre & /api/notifications return HTTP 200 with exact integer-cent math
+  const testExpense = await api('/api/finance/expenses', {
+    method: 'POST',
+    token: freshTokenA,
+    body: {
+      description: `Despesa Teste Overview ${ts}`,
+      amount_cents: 4500,
+      status: 'PAID',
+      recurrence: 'NONE',
+    },
+  });
+  assert.equal(testExpense.status, 201, 'Expense creation must return 201');
+
+  const pendingExpense = await api('/api/finance/expenses', {
+    method: 'POST',
+    token: freshTokenA,
+    body: {
+      description: `Despesa Pendente Vencida ${ts}`,
+      amount_cents: 2500,
+      status: 'PENDING',
+      due_date: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString(),
+    },
+  });
+  assert.equal(pendingExpense.status, 201, 'Pending expense creation must return 201');
+
+  const overviewRes = await api('/api/finance/overview', { token: freshTokenA });
+  assert.equal(overviewRes.status, 200, '/api/finance/overview must return HTTP 200');
+  assert.ok(overviewRes.data.kpis.total_revenue_cents >= 15000, 'Overview total_revenue_cents must include R$150');
+  assert.ok(overviewRes.data.kpis.total_expenses_cents >= 4500, 'Overview total_expenses_cents must include paid expense');
+  assert.ok(overviewRes.data.kpis.accounts_payable_cents >= 2500, 'Overview accounts_payable_cents must include pending expense');
+  assert.equal(
+    overviewRes.data.kpis.net_profit_cents,
+    overviewRes.data.kpis.total_revenue_cents - overviewRes.data.kpis.total_expenses_cents,
+    'Overview net_profit_cents must equal revenue - expenses'
+  );
+
+  const nowYear = new Date().getFullYear();
+  const nowMonth = new Date().getMonth() + 1;
+  const dreRes = await api(`/api/finance/dre?year=${nowYear}&month=${nowMonth}`, { token: freshTokenA });
+  assert.equal(dreRes.status, 200, '/api/finance/dre must return HTTP 200');
+  assert.equal(
+    dreRes.data.dre.operating_income_cents,
+    dreRes.data.dre.net_revenue_cents - dreRes.data.dre.variable_costs_cents - dreRes.data.dre.fixed_costs_cents,
+    'DRE operating_income_cents must be mathematically exact'
+  );
+
+  const notifRes = await api('/api/notifications', { token: freshTokenA });
+  assert.equal(notifRes.status, 200, '/api/notifications must return HTTP 200');
+  assert.ok(
+    notifRes.data.systemAlerts.some((a) => a.id === 'alert_overdue_expenses'),
+    'Notifications must detect overdue PENDING expense by due_date < now'
+  );
+
+  await prisma.financialExpense.deleteMany({
+    where: { id: { in: [testExpense.data.id, pendingExpense.data.id] } },
+  });
+
+  console.log('✅ 7. Financial Engine (20x Concurrent Payments, Post-Restart DB Idempotency, Overview, DRE, Notifications & Refund) passed');
 
   // 8. Inventory Negative Stock Guard
   const invItem = await api('/api/inventory/items', {

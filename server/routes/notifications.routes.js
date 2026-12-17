@@ -39,7 +39,7 @@ router.get('/', async (req, res) => {
       prisma.financialExpense.count({
         where: {
           organization_id: orgId,
-          status: { in: ['PENDING', 'OVERDUE'] },
+          status: 'PENDING',
           due_date: { lt: now },
         },
       }),
