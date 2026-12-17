@@ -109,17 +109,20 @@ jobs:
 
       - name: Real PostgreSQL Backup & Restore Verification (Isolated Restore DB)
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client
           mkdir -p /tmp/ci-backups
           chmod 700 /tmp/ci-backups
-          PGPASSWORD=camilalash_ci_password pg_dump -h 127.0.0.1 -U camilalash_ci --no-owner --no-acl --clean --if-exists camilalash_ci | gzip -9 > /tmp/ci-backups/ci_test.sql.gz
+          docker run --rm --network host -e PGPASSWORD=camilalash_ci_password postgres:16-alpine \
+            pg_dump -h 127.0.0.1 -U camilalash_ci --no-owner --no-acl --clean --if-exists camilalash_ci | gzip -9 > /tmp/ci-backups/ci_test.sql.gz
           chmod 600 /tmp/ci-backups/ci_test.sql.gz
           gzip -t /tmp/ci-backups/ci_test.sql.gz
           sha256sum /tmp/ci-backups/ci_test.sql.gz > /tmp/ci-backups/ci_test.sql.gz.sha256
           sha256sum -c /tmp/ci-backups/ci_test.sql.gz.sha256
-          PGPASSWORD=camilalash_ci_password createdb -h 127.0.0.1 -U camilalash_ci camilalash_restore_test
-          gunzip -c /tmp/ci-backups/ci_test.sql.gz | PGPASSWORD=camilalash_ci_password psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -U camilalash_ci -d camilalash_restore_test
-          RESTORED_SERVICES=$(PGPASSWORD=camilalash_ci_password psql -h 127.0.0.1 -U camilalash_ci -d camilalash_restore_test -tAc "SELECT COUNT(*) FROM services;")
+          docker run --rm --network host -e PGPASSWORD=camilalash_ci_password postgres:16-alpine \
+            createdb -h 127.0.0.1 -U camilalash_ci camilalash_restore_test
+          gunzip -c /tmp/ci-backups/ci_test.sql.gz | docker run --rm -i --network host -e PGPASSWORD=camilalash_ci_password postgres:16-alpine \
+            psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -U camilalash_ci -d camilalash_restore_test
+          RESTORED_SERVICES=$(docker run --rm --network host -e PGPASSWORD=camilalash_ci_password postgres:16-alpine \
+            psql -h 127.0.0.1 -U camilalash_ci -d camilalash_restore_test -tAc "SELECT COUNT(*) FROM services;")
           echo "Restored services count: ${RESTORED_SERVICES}"
           test "${RESTORED_SERVICES}" -ge 5
 
