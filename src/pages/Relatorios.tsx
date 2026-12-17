@@ -53,25 +53,49 @@ export const Relatorios: React.FC = () => {
 
   useEffect(() => {
     loadData();
-    window.addEventListener('camilalash_storage_update', loadData);
-    return () => window.removeEventListener('camilalash_storage_update', loadData);
   }, []);
 
-  // Totalizadores
+  const periodFilterFn = useMemo(() => {
+    const now = new Date();
+    const curYear = now.getFullYear();
+    const curMonth = now.getMonth();
+    const prevDate = new Date(curYear, curMonth - 1, 1);
+    const prevYear = prevDate.getFullYear();
+    const prevMonth = prevDate.getMonth();
+
+    return (dateStr: string) => {
+      if (selectedPeriod === 'all_time') return true;
+      const d = new Date(dateStr);
+      if (Number.isNaN(d.getTime())) return false;
+      if (selectedPeriod === 'current_month') {
+        return d.getFullYear() === curYear && d.getMonth() === curMonth;
+      }
+      if (selectedPeriod === 'last_month') {
+        return d.getFullYear() === prevYear && d.getMonth() === prevMonth;
+      }
+      return true;
+    };
+  }, [selectedPeriod]);
+
+  const filteredEntries = useMemo(() => entries.filter((e) => periodFilterFn(e.date)), [entries, periodFilterFn]);
+  const filteredExpenses = useMemo(() => expenses.filter((e) => periodFilterFn(e.date)), [expenses, periodFilterFn]);
+  const filteredAppointments = useMemo(() => appointments.filter((a) => periodFilterFn(a.start_time)), [appointments, periodFilterFn]);
+
+  // Totalizadores filtrados pelo período selecionado
   const totalRevenue = useMemo(() => {
-    return entries.filter(e => e.status === 'received').reduce((sum, e) => sum + e.amount, 0);
-  }, [entries]);
+    return filteredEntries.filter((e) => e.status === 'received').reduce((sum, e) => sum + e.amount, 0);
+  }, [filteredEntries]);
 
   const totalExpenses = useMemo(() => {
-    return expenses.filter(e => e.status === 'paid').reduce((sum, e) => sum + e.amount, 0);
-  }, [expenses]);
+    return filteredExpenses.filter((e) => e.status === 'paid').reduce((sum, e) => sum + e.amount, 0);
+  }, [filteredExpenses]);
 
   const netProfit = calculateNetProfit(totalRevenue, totalExpenses);
   const profitMargin = totalRevenue > 0 ? (netProfit / totalRevenue) * 100 : 0;
 
-  const completedApps = appointments.filter(a => a.status === 'completed');
-  const cancelledApps = appointments.filter(a => a.status === 'cancelled');
-  const totalAppsCount = appointments.length;
+  const completedApps = filteredAppointments.filter((a) => a.status === 'completed');
+  const cancelledApps = filteredAppointments.filter((a) => a.status === 'cancelled');
+  const totalAppsCount = filteredAppointments.length;
   const completionRate = totalAppsCount > 0 ? (completedApps.length / totalAppsCount) * 100 : 0;
   const avgTicket = calculateAverageTicket(totalRevenue, completedApps.length);
 
@@ -85,9 +109,9 @@ export const Relatorios: React.FC = () => {
   // Ranking de Serviços
   const serviceStats = useMemo(() => {
     const map: Record<string, { count: number; total: number; name: string }> = {};
-    for (const app of appointments) {
+    for (const app of filteredAppointments) {
       if (app.status === 'completed') {
-        const srv = services.find(s => s.id === app.service_id);
+        const srv = services.find((s) => s.id === app.service_id);
         const name = srv?.name || 'Procedimento';
         if (!map[name]) {
           map[name] = { count: 0, total: 0, name };
@@ -97,7 +121,7 @@ export const Relatorios: React.FC = () => {
       }
     }
     return Object.values(map).sort((a, b) => b.total - a.total);
-  }, [appointments, services]);
+  }, [filteredAppointments, services]);
 
   const handleExportPDF = () => {
     const periodLabel = selectedPeriod === 'current_month' ? 'Mês Atual' : 'Consolidado Geral';
@@ -138,12 +162,12 @@ export const Relatorios: React.FC = () => {
         <div className="flex items-center gap-2">
           <Select
             options={[
-              { value: 'current_month', label: 'Mês Atual (Setembro/2026)' },
-              { value: 'last_month', label: 'Mês Anterior (Agosto/2026)' },
+              { value: 'current_month', label: 'Mês Atual' },
+              { value: 'last_month', label: 'Mês Anterior' },
               { value: 'all_time', label: 'Todo o Histórico' },
             ]}
             value={selectedPeriod}
-            onChange={e => setSelectedPeriod(e.target.value)}
+            onChange={(e) => setSelectedPeriod(e.target.value)}
           />
           <Button variant="outline" size="sm" onClick={handleExportCSV} leftIcon={<Download className="w-4 h-4" />}>
             CSV

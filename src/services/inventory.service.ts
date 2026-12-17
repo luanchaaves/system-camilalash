@@ -61,12 +61,25 @@ export const inventoryService = {
     return await apiClient.post<InventoryItem>('/inventory/items', dto);
   },
 
+  async updateItem(id: string, dto: Partial<InventoryItemDTO>): Promise<InventoryItem> {
+    return await apiClient.put<InventoryItem>(`/inventory/items/${id}`, dto);
+  },
+
+  async deleteItem(id: string): Promise<void> {
+    await apiClient.delete(`/inventory/items/${id}`);
+  },
+
   async recordMovement(movement: {
     inventory_item_id: string;
     movement_type: 'IN' | 'OUT' | 'ADJUSTMENT';
     quantity: number;
     notes?: string;
-  }): Promise<{ item: InventoryItem; movement: unknown }> {
-    return await apiClient.post('/inventory/movement', movement);
+  }): Promise<{ item: InventoryItem; updatedItem: InventoryItem; movement: unknown }> {
+    const res = await apiClient.post<{ item?: InventoryItem; updatedItem?: InventoryItem; movement: unknown }>(
+      '/inventory/movement',
+      movement
+    );
+    const resolvedItem = (res.item || res.updatedItem)!;
+    return { item: resolvedItem, updatedItem: resolvedItem, movement: res.movement };
   },
 };

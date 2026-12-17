@@ -372,11 +372,27 @@ export const Configuracoes: React.FC = () => {
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
               <div className="space-y-1">
                 <div className="flex items-center gap-2">
-                  <span className={`w-2.5 h-2.5 rounded-full ${googleStatus?.is_connected ? 'bg-emerald-500 animate-pulse' : 'bg-zinc-400'}`} />
+                  <span
+                    className={`w-2.5 h-2.5 rounded-full ${
+                      googleStatus?.is_connected
+                        ? 'bg-emerald-500 animate-pulse'
+                        : googleStatus?.sync_status === 'NOT_CONFIGURED'
+                        ? 'bg-amber-500'
+                        : 'bg-zinc-400'
+                    }`}
+                  />
                   <span className="font-bold text-studio-text dark:text-champagne-100">
-                    Status: {googleStatus?.is_connected ? 'Google Calendar Conectado' : 'Não Conectado'}
+                    Status:{' '}
+                    {googleStatus?.is_connected
+                      ? 'Google Calendar Conectado'
+                      : googleStatus?.sync_status === 'NOT_CONFIGURED'
+                      ? 'NÃO CONFIGURADO (Credenciais OAuth ausentes no servidor)'
+                      : 'Não Conectado'}
                   </span>
                 </div>
+                {googleStatus?.sync_message && (
+                  <div className="text-studio-muted text-[11px]">{googleStatus.sync_message}</div>
+                )}
                 {googleStatus?.is_connected && googleStatus.last_sync_at && (
                   <div className="text-studio-muted text-[11px]">
                     Última sincronização: {formatDate(googleStatus.last_sync_at, "dd/MM/yyyy 'às' HH:mm")}
@@ -518,10 +534,12 @@ export const Configuracoes: React.FC = () => {
                   <div className="flex items-center gap-2">
                     <span
                       className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
-                        log.action === 'create'
+                        log.action?.toUpperCase() === 'CREATE'
                           ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950'
-                          : log.action === 'update'
+                          : log.action?.toUpperCase() === 'UPDATE'
                           ? 'bg-amber-50 text-amber-700 dark:bg-amber-950'
+                          : log.action?.toUpperCase() === 'LOGIN' || log.action?.toUpperCase() === 'LOGOUT'
+                          ? 'bg-sky-50 text-sky-700 dark:bg-sky-950'
                           : 'bg-rose-50 text-rose-700 dark:bg-rose-950'
                       }`}
                     >
@@ -532,7 +550,7 @@ export const Configuracoes: React.FC = () => {
                     </span>
                   </div>
                   <div className="text-[11px] text-studio-muted mt-0.5">
-                    {log.description} • Operador: {log.user_email || 'Camila Rodrigues'}
+                    Operador: {(log as unknown as { actor_name?: string; user?: { email?: string } }).actor_name || log.user_email || (log as unknown as { user?: { email?: string } }).user?.email || 'Sistema'}
                   </div>
                 </div>
 

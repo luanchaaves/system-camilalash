@@ -185,7 +185,7 @@ export const Dashboard: React.FC = () => {
   const handleCompleteAppointment = async (id: string) => {
     try {
       await appointmentsService.updateStatus(id, 'completed');
-      toast.success('Atendimento concluído! Lançamento financeiro registrado com sucesso.');
+      toast.success('Atendimento marcado como concluído! Registre o pagamento na Agenda ou Financeiro se pendente.');
       loadData();
     } catch (err: unknown) {
       toast.error((err as Error).message);
@@ -246,9 +246,9 @@ export const Dashboard: React.FC = () => {
           <div className="mt-2 text-2xl font-bold font-serif text-emerald-600 dark:text-emerald-400">
             {formatBRL(currentMonthReceived)}
           </div>
-          <div className="mt-1 flex items-center gap-1 text-[11px] text-emerald-600 font-semibold">
-            <ArrowUpRight className="w-3.5 h-3.5" />
-            <span>+18.4% vs mês anterior</span>
+          <div className="mt-1 flex items-center gap-1 text-[11px] text-studio-muted font-medium">
+            <ArrowUpRight className="w-3.5 h-3.5 text-emerald-600" />
+            <span>Receitas recebidas registradas no PostgreSQL</span>
           </div>
         </div>
 

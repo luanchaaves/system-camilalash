@@ -17,16 +17,22 @@ class ApiClient {
   }
 
   public getAccessToken(): string | null {
-    return localStorage.getItem(ACCESS_TOKEN_KEY);
+    const token = localStorage.getItem(ACCESS_TOKEN_KEY);
+    if (!token || token === 'undefined' || token === 'null') return null;
+    return token;
   }
 
   public getRefreshToken(): string | null {
-    return localStorage.getItem(REFRESH_TOKEN_KEY);
+    const token = localStorage.getItem(REFRESH_TOKEN_KEY);
+    if (!token || token === 'undefined' || token === 'null') return null;
+    return token;
   }
 
   public setTokens(accessToken: string, refreshToken?: string): void {
-    localStorage.setItem(ACCESS_TOKEN_KEY, accessToken);
-    if (refreshToken) {
+    if (accessToken && accessToken !== 'undefined') {
+      localStorage.setItem(ACCESS_TOKEN_KEY, accessToken);
+    }
+    if (refreshToken && refreshToken !== 'undefined') {
       localStorage.setItem(REFRESH_TOKEN_KEY, refreshToken);
     }
   }
@@ -81,9 +87,10 @@ class ApiClient {
       }
 
       const data = await response.json();
-      if (data.accessToken) {
-        this.setTokens(data.accessToken, data.refreshToken);
-        return data.accessToken;
+      const nextToken = data.accessToken || data.token;
+      if (nextToken) {
+        this.setTokens(nextToken, data.refreshToken);
+        return nextToken;
       }
       return null;
     } catch {

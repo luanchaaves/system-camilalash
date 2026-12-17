@@ -15,7 +15,7 @@ export interface ClientDTO {
   origin?: string;
   notes?: string;
   allergies?: string;
-  status?: 'active' | 'inactive' | 'ACTIVE' | 'INACTIVE';
+  status?: 'active' | 'inactive' | 'ACTIVE' | 'INACTIVE' | 'VIP' | 'BLOCKED';
 }
 
 interface RawBackendClient {
@@ -32,12 +32,15 @@ interface RawBackendClient {
   notes?: string;
   allergies?: string;
   first_visit_date?: string;
+  total_spent_cents?: number;
+  total_visits?: number;
   created_at: string;
   updated_at: string;
   appointments?: Array<{
     id: string;
     start_time: string;
     status: string;
+    total_amount_cents?: number;
     total_cents?: number;
     total_amount?: number;
   }>;
@@ -69,14 +72,26 @@ function mapBackendClient(c: RawBackendClient): Client {
 
   const totalSpentFromEntries = entries
     .filter((e) => e.status === 'RECEIVED' || e.status === 'received')
-    .reduce((acc, curr) => acc + (curr.amount_cents ? curr.amount_cents / 100 : (curr.amount || 0)), 0);
+    .reduce((acc, curr) => acc + (curr.amount_cents ? curr.amount_cents / 100 : curr.amount || 0), 0);
 
   const totalSpentFromApps = completedApps.reduce(
-    (acc, curr) => acc + (curr.total_cents ? curr.total_cents / 100 : (curr.total_amount || 0)),
+    (acc, curr) =>
+      acc +
+      (curr.total_amount_cents
+        ? curr.total_amount_cents / 100
+        : curr.total_cents
+        ? curr.total_cents / 100
+        : curr.total_amount || 0),
     0
   );
 
-  const totalSpent = totalSpentFromEntries > 0 ? totalSpentFromEntries : totalSpentFromApps;
+  const precomputedSpent = (c.total_spent_cents || 0) / 100;
+  const totalSpent =
+    precomputedSpent > 0
+      ? precomputedSpent
+      : totalSpentFromEntries > 0
+      ? totalSpentFromEntries
+      : totalSpentFromApps;
 
   const sortedApps = [...appointments].sort(
     (a, b) => new Date(b.start_time).getTime() - new Date(a.start_time).getTime()
@@ -107,7 +122,7 @@ function mapBackendClient(c: RawBackendClient): Client {
     created_at: c.created_at,
     updated_at: c.updated_at,
     total_spent: totalSpent,
-    total_appointments: completedApps.length,
+    total_appointments: c.total_visits ?? completedApps.length,
     last_appointment: lastApp?.start_time,
     next_appointment: nextApp?.start_time,
   };

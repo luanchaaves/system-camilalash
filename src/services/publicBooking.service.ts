@@ -7,6 +7,7 @@ import { apiClient } from '../lib/apiClient';
 
 export interface PublicStudioInfo {
   name: string;
+  slug?: string;
   logo_url?: string | null;
   address?: string | null;
   phone?: string | null;
@@ -28,11 +29,17 @@ export interface PublicService {
   min_deposit_cents?: number | null;
 }
 
+export interface PublicSlot {
+  start_time: string; // ISO
+  end_time: string; // ISO
+  time_label: string; // HH:mm BRT
+}
+
 export interface AvailableSlotsResponse {
   available: boolean;
   message?: string;
   date?: string;
-  slots: string[];
+  slots: PublicSlot[];
 }
 
 export interface PublicBookingDTO {
@@ -40,30 +47,16 @@ export interface PublicBookingDTO {
   client_phone: string;
   client_email?: string;
   service_id: string;
-  date: string; // YYYY-MM-DD
-  start_time: string; // HH:mm
+  start_time: string; // ISO datetime
   notes?: string;
 }
 
 export interface PublicBookingResult {
+  success: boolean;
+  appointment_id: string;
   message: string;
-  appointment: {
-    id: string;
-    start_time: string;
-    end_time: string;
-    duration_minutes: number;
-    total_amount_cents: number;
-    deposit_amount_cents: number;
-  };
-  client: {
-    id: string;
-    full_name: string;
-    whatsapp?: string;
-  };
-  service: {
-    id: string;
-    name: string;
-  };
+  min_deposit_cents?: number;
+  pix_key?: string | null;
 }
 
 export const publicBookingService = {

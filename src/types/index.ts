@@ -235,7 +235,7 @@ export interface AuditLog {
   user_email?: string;
 }
 
-export type SyncStatus = 'idle' | 'syncing' | 'success' | 'error';
+export type SyncStatus = 'idle' | 'syncing' | 'success' | 'error' | 'NOT_CONFIGURED' | 'IDLE' | 'CONNECTED' | 'DISCONNECTED' | 'PENDING_OAUTH' | 'SUCCESS';
 
 export interface GoogleCalendarConnection {
   id: string;

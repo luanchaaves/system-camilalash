@@ -6,6 +6,7 @@
 import { apiClient } from '../lib/apiClient';
 
 export interface GoogleCalendarStatusResponse {
+  configured?: boolean;
   is_connected: boolean;
   google_account_email?: string | null;
   last_sync_at?: string | null;
@@ -14,10 +15,10 @@ export interface GoogleCalendarStatusResponse {
 }
 
 export interface WhatsAppAutomationConfig {
-  id?: string;
-  trigger_type: string;
-  is_active: boolean;
-  delay_minutes: number;
+  id: string;
+  template_type: string;
+  is_enabled: boolean;
+  timing_hours?: number | null;
   message_template: string;
 }
 
@@ -27,14 +28,21 @@ export const integrationsService = {
   },
 
   async triggerGoogleCalendarSync(): Promise<{ success: boolean; message: string }> {
-    return await apiClient.post('/integrations/google-calendar/sync');
+    return await apiClient.post('/integrations/google-calendar/sync-now');
   },
 
-  async getWhatsAppSettings(): Promise<{ automations: WhatsAppAutomationConfig[] }> {
-    return await apiClient.get<{ automations: WhatsAppAutomationConfig[] }>('/integrations/whatsapp/settings');
+  async getWhatsAppStatus(): Promise<{ configured: boolean; status: string; provider: string; message: string }> {
+    return await apiClient.get('/integrations/whatsapp/status');
   },
 
-  async updateWhatsAppSettings(automations: WhatsAppAutomationConfig[]): Promise<unknown> {
-    return await apiClient.put('/integrations/whatsapp/settings', { automations });
+  async getWhatsAppAutomations(): Promise<{ provider_configured: boolean; automations: WhatsAppAutomationConfig[] }> {
+    return await apiClient.get('/integrations/whatsapp/automations');
+  },
+
+  async updateWhatsAppAutomation(
+    id: string,
+    payload: { is_enabled?: boolean; message_template?: string; timing_hours?: number }
+  ): Promise<WhatsAppAutomationConfig> {
+    return await apiClient.put(`/integrations/whatsapp/automations/${id}`, payload);
   },
 };

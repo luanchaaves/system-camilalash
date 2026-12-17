@@ -58,6 +58,10 @@ export const lashChartService = {
     return await apiClient.post<LashChartRecord>('/lash-charts', dto);
   },
 
+  async update(id: string, dto: Partial<LashChartDTO>): Promise<LashChartRecord> {
+    return await apiClient.put<LashChartRecord>(`/lash-charts/${id}`, dto);
+  },
+
   async delete(id: string): Promise<void> {
     await apiClient.delete(`/lash-charts/${id}`);
   },

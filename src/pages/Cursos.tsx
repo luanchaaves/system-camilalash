@@ -23,6 +23,37 @@ export const Cursos: React.FC = () => {
   const [courses, setCourses] = useState<Course[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [managingCourse, setManagingCourse] = useState<Course | null>(null);
+  const [studentName, setStudentName] = useState('');
+  const [studentPhone, setStudentPhone] = useState('');
+  const [studentEmail, setStudentEmail] = useState('');
+  const [studentPaid, setStudentPaid] = useState('0');
+  const [isEnrolling, setIsEnrolling] = useState(false);
+
+  const handleEnrollStudent = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!managingCourse || !studentName.trim() || !studentPhone.trim()) return;
+    setIsEnrolling(true);
+    try {
+      await coursesService.enrollStudent(managingCourse.id, {
+        student_name: studentName.trim(),
+        student_phone: studentPhone.trim(),
+        student_email: studentEmail.trim() || undefined,
+        paid_amount: Number(studentPaid) || 0,
+      });
+      toast.success(`Aluna ${studentName} matriculada com sucesso!`);
+      setStudentName('');
+      setStudentPhone('');
+      setStudentEmail('');
+      setStudentPaid('0');
+      setManagingCourse(null);
+      await loadCourses();
+    } catch (err: unknown) {
+      toast.error((err as Error).message || 'Erro ao matricular aluna.');
+    } finally {
+      setIsEnrolling(false);
+    }
+  };
 
   // Form state
   const [title, setTitle] = useState('');
@@ -235,8 +266,14 @@ export const Cursos: React.FC = () => {
                           R$ {priceBrl.toFixed(2)}
                         </span>
                       </div>
-                      <button className="btn-secondary text-xs py-1.5 px-3">
-                        Gerenciar Turma
+                      <button
+                        onClick={() => {
+                          setManagingCourse(course);
+                          setStudentPaid(String((course.price_cents || 0) / 100));
+                        }}
+                        className="btn-secondary text-xs py-1.5 px-3"
+                      >
+                        Matricular / Turma
                       </button>
                     </div>
                   </div>
@@ -434,6 +471,76 @@ export const Cursos: React.FC = () => {
                   className="px-5 py-2 rounded-xl bg-gradient-to-r from-gold-500 to-gold-600 text-white text-xs font-semibold shadow-lux"
                 >
                   Salvar Curso
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+      {/* Modal Matricular Aluna / Gerenciar Turma */}
+      {managingCourse && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
+          <div className="w-full max-w-md card p-6 space-y-4">
+            <div>
+              <h2 className="text-lg font-serif font-bold text-studio-text dark:text-champagne-100">
+                Matricular Aluna — {managingCourse.title}
+              </h2>
+              <p className="text-xs text-studio-muted">
+                Vagas ocupadas: {managingCourse.enrollments?.length || 0} / {managingCourse.max_students}
+              </p>
+            </div>
+            <form onSubmit={handleEnrollStudent} className="space-y-3">
+              <div>
+                <label className="block text-xs font-semibold mb-1">Nome da Aluna *</label>
+                <input
+                  type="text"
+                  required
+                  value={studentName}
+                  onChange={(e) => setStudentName(e.target.value)}
+                  placeholder="Ex: Larissa Souza"
+                  className="input-field"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold mb-1">WhatsApp *</label>
+                  <input
+                    type="tel"
+                    required
+                    value={studentPhone}
+                    onChange={(e) => setStudentPhone(e.target.value)}
+                    placeholder="(11) 99999-9999"
+                    className="input-field"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold mb-1">Valor Pago (R$)</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={studentPaid}
+                    onChange={(e) => setStudentPaid(e.target.value)}
+                    className="input-field"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold mb-1">E-mail (Opcional)</label>
+                <input
+                  type="email"
+                  value={studentEmail}
+                  onChange={(e) => setStudentEmail(e.target.value)}
+                  placeholder="aluna@email.com"
+                  className="input-field"
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button type="button" onClick={() => setManagingCourse(null)} className="btn-secondary text-xs">
+                  Cancelar
+                </button>
+                <button type="submit" disabled={isEnrolling} className="btn-primary text-xs">
+                  {isEnrolling ? 'Matriculando...' : 'Confirmar Matrícula'}
                 </button>
               </div>
             </form>

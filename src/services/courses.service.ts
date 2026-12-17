@@ -51,10 +51,29 @@ export const coursesService = {
   },
 
   async create(dto: CourseDTO): Promise<Course> {
-    return await apiClient.post<Course>('/courses', dto);
+    return await apiClient.post<Course>('/courses', {
+      ...dto,
+      duration_hours: dto.duration_hours ?? dto.workload_hours ?? 16,
+    });
+  },
+
+  async update(id: string, dto: Partial<CourseDTO>): Promise<Course> {
+    return await apiClient.put<Course>(`/courses/${id}`, dto);
+  },
+
+  async delete(id: string): Promise<void> {
+    await apiClient.delete(`/courses/${id}`);
   },
 
   async enrollStudent(courseId: string, dto: StudentEnrollmentDTO): Promise<CourseEnrollment> {
     return await apiClient.post<CourseEnrollment>(`/courses/${courseId}/enroll`, dto);
+  },
+
+  async updateEnrollment(
+    courseId: string,
+    enrollmentId: string,
+    payload: { status?: string; certificate_issued?: boolean }
+  ): Promise<CourseEnrollment> {
+    return await apiClient.put<CourseEnrollment>(`/courses/${courseId}/enrollments/${enrollmentId}`, payload);
   },
 };

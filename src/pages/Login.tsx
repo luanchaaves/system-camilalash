@@ -14,8 +14,8 @@ import { toast } from 'sonner';
 import { authService } from '../services/auth.service';
 
 export const Login: React.FC = () => {
-  const [email, setEmail] = useState('camila@camilarodriguesbeauty.com.br');
-  const [password, setPassword] = useState('camila123');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [showForgotModal, setShowForgotModal] = useState(false);
   const [forgotEmail, setForgotEmail] = useState('');

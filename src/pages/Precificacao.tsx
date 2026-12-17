@@ -64,15 +64,19 @@ export const Precificacao: React.FC = () => {
 
   // 5. Deduções percentuais (Impostos + Taxa de Cartão + Margem de Lucro)
   const totalDeductionPercent = cardTaxPercent + taxPercent + targetMarginPercent;
-  const divisor = 1 - (totalDeductionPercent / 100);
+  const isInvalidMargin = totalDeductionPercent >= 95;
+  const effectiveDivisor = isInvalidMargin ? 0.05 : 1 - totalDeductionPercent / 100;
 
-  // 6. Preço de Venda Sugerido (Markup de Margem Real)
-  const suggestedPrice = divisor > 0 ? baseExecutionCost / divisor : baseExecutionCost * 1.5;
+  // 6. Preço de Venda Sugerido (Formação por Margem Líquida sobre o Preço de Venda)
+  const suggestedPrice = baseExecutionCost / effectiveDivisor;
+  const markupFactor = baseExecutionCost > 0 ? suggestedPrice / baseExecutionCost : 1;
+  const markupPercent = (markupFactor - 1) * 100;
 
-  // 7. Breakdown do Preço Sugerido
+  // 7. Breakdown do Preço Sugerido (matematicamente consistente: suggestedPrice - baseExecutionCost - taxes == netProfitAmount)
   const cardTaxAmount = (suggestedPrice * cardTaxPercent) / 100;
   const taxAmount = (suggestedPrice * taxPercent) / 100;
-  const netProfitAmount = (suggestedPrice * targetMarginPercent) / 100;
+  const netProfitAmount = suggestedPrice - baseExecutionCost - cardTaxAmount - taxAmount;
+  const realNetMarginPercent = suggestedPrice > 0 ? (netProfitAmount / suggestedPrice) * 100 : 0;
 
   const handleAddMaterial = (e: React.FormEvent) => {
     e.preventDefault();
@@ -115,13 +119,45 @@ export const Precificacao: React.FC = () => {
               setProcedureName('Volume Brasileiro (Jade)');
               setDurationMinutes(120);
               setMonthlyFixedCosts(2500);
+              setMonthlyHoursWorked(160);
               setDesiredHourlyProfit(50);
+              setCardTaxPercent(4.5);
+              setTaxPercent(6.0);
+              setTargetMarginPercent(30);
             }}
             className="btn-secondary flex items-center gap-2 text-xs"
           >
             <RefreshCw className="w-3.5 h-3.5" />
             Restaurar Padrões
           </button>
+        </div>
+      </div>
+
+      {isInvalidMargin && (
+        <div className="p-3.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-300 dark:border-rose-800 text-xs font-semibold text-rose-700 dark:text-rose-300 flex items-center gap-2">
+          <AlertCircle className="w-4 h-4 shrink-0" />
+          <span>
+            A soma de Taxa de Cartão ({cardTaxPercent}%) + Impostos ({taxPercent}%) + Margem Desejada ({targetMarginPercent}%) atingiu {totalDeductionPercent.toFixed(1)}%. Reduza os percentuais abaixo de 95% para um cálculo viável.
+          </span>
+        </div>
+      )}
+
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+        <div className="card p-3">
+          <span className="text-studio-muted block">Custo Base (Execução)</span>
+          <strong className="text-sm">R$ {baseExecutionCost.toFixed(2)}</strong>
+        </div>
+        <div className="card p-3">
+          <span className="text-studio-muted block">Markup Aplicado</span>
+          <strong className="text-sm text-gold-600">{markupFactor.toFixed(2)}x (+{markupPercent.toFixed(1)}%)</strong>
+        </div>
+        <div className="card p-3">
+          <span className="text-studio-muted block">Margem Líquida Real</span>
+          <strong className="text-sm text-emerald-600">{realNetMarginPercent.toFixed(1)}%</strong>
+        </div>
+        <div className="card p-3">
+          <span className="text-studio-muted block">Lucro Líquido / Proced.</span>
+          <strong className="text-sm text-emerald-600">R$ {netProfitAmount.toFixed(2)}</strong>
         </div>
       </div>
 

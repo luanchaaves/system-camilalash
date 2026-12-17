@@ -25,7 +25,8 @@ export const Prontuario: React.FC = () => {
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [searchTerm, setSearchTerm] = useState('');
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [, setSelectedRecord] = useState<LashChartRecord | null>(null);
+  const [selectedRecord, setSelectedRecord] = useState<LashChartRecord | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   // Form state
   const [clientId, setClientId] = useState('');
@@ -62,11 +63,17 @@ export const Prontuario: React.FC = () => {
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
     if (!clientId) {
       toast.error('Por favor, selecione uma cliente cadastrada.');
       return;
     }
+    if (Number(lengthMin) > Number(lengthMax)) {
+      toast.error('O tamanho mínimo deve ser menor ou igual ao tamanho máximo.');
+      return;
+    }
 
+    setIsSubmitting(true);
     try {
       const newChart = await lashChartService.create({
         client_id: clientId,
@@ -87,8 +94,22 @@ export const Prontuario: React.FC = () => {
       setIsModalOpen(false);
       setClientId('');
       setNotes('');
-    } catch (err: any) {
-      toast.error(err.message || 'Erro ao salvar ficha técnica.');
+    } catch (err: unknown) {
+      toast.error((err as Error).message || 'Erro ao salvar ficha técnica.');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleDeleteRecord = async (record: LashChartRecord) => {
+    if (!window.confirm('Deseja excluir esta ficha técnica permanentemente?')) return;
+    try {
+      await lashChartService.delete(record.id);
+      setRecords((prev) => prev.filter((r) => r.id !== record.id));
+      setSelectedRecord(null);
+      toast.success('Prontuário removido.');
+    } catch (err: unknown) {
+      toast.error((err as Error).message || 'Erro ao excluir prontuário.');
     }
   };
 
@@ -405,12 +426,85 @@ export const Prontuario: React.FC = () => {
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 rounded-xl bg-gradient-to-r from-gold-500 to-gold-600 text-white text-sm font-semibold shadow-lux hover:from-gold-600 hover:to-gold-700"
+                  disabled={isSubmitting}
+                  className="px-5 py-2 rounded-xl bg-gradient-to-r from-gold-500 to-gold-600 text-white text-sm font-semibold shadow-lux hover:from-gold-600 hover:to-gold-700 disabled:opacity-60"
                 >
-                  Salvar Ficha
+                  {isSubmitting ? 'Salvando...' : 'Salvar Ficha'}
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Detalhes da Ficha */}
+      {selectedRecord && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
+          <div className="w-full max-w-lg rounded-2xl bg-white dark:bg-studio-darkCard border border-champagne-300 dark:border-studio-darkBorder p-6 shadow-2xl space-y-4">
+            <div className="flex items-start justify-between">
+              <div>
+                <h2 className="text-lg font-serif font-bold text-studio-text dark:text-champagne-100">
+                  Ficha Técnica — {selectedRecord.client?.full_name || 'Cliente'}
+                </h2>
+                <p className="text-xs text-studio-muted">
+                  Registrada em {new Date(selectedRecord.created_at).toLocaleString('pt-BR')}
+                </p>
+              </div>
+              <button
+                onClick={() => setSelectedRecord(null)}
+                className="px-2.5 py-1 rounded-lg text-xs font-bold text-studio-muted hover:bg-champagne-100"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 text-xs">
+              <div className="p-3 rounded-xl bg-champagne-50 dark:bg-studio-darkBg">
+                <span className="text-studio-muted block">Mapeamento</span>
+                <strong className="text-studio-text dark:text-champagne-100">{selectedRecord.mapping_style}</strong>
+              </div>
+              <div className="p-3 rounded-xl bg-champagne-50 dark:bg-studio-darkBg">
+                <span className="text-studio-muted block">Curvatura / Espessura</span>
+                <strong className="text-studio-text dark:text-champagne-100">
+                  {selectedRecord.curve} • {selectedRecord.thickness}
+                </strong>
+              </div>
+              <div className="p-3 rounded-xl bg-champagne-50 dark:bg-studio-darkBg">
+                <span className="text-studio-muted block">Tamanhos</span>
+                <strong className="text-studio-text dark:text-champagne-100">
+                  {selectedRecord.length_min_mm}mm até {selectedRecord.length_max_mm}mm
+                </strong>
+              </div>
+              <div className="p-3 rounded-xl bg-champagne-50 dark:bg-studio-darkBg">
+                <span className="text-studio-muted block">Adesivo / Lote</span>
+                <strong className="text-studio-text dark:text-champagne-100">
+                  {selectedRecord.glue_brand || '—'} ({selectedRecord.glue_lot || '—'})
+                </strong>
+              </div>
+            </div>
+
+            <div className="text-xs space-y-2">
+              <p><strong>Alergias / Sensibilidades:</strong> {selectedRecord.reported_allergies || 'Nenhuma relatada'}</p>
+              <p><strong>Observações:</strong> {selectedRecord.notes || 'Sem observações adicionais.'}</p>
+              <p className="text-emerald-600 font-semibold">
+                {selectedRecord.consent_signed ? '✓ Termo de consentimento assinado' : 'Termo pendente de assinatura'}
+              </p>
+            </div>
+
+            <div className="flex justify-between pt-4 border-t border-champagne-200 dark:border-studio-darkBorder">
+              <button
+                onClick={() => handleDeleteRecord(selectedRecord)}
+                className="px-4 py-2 rounded-xl border border-rose-300 text-rose-600 text-xs font-semibold hover:bg-rose-50"
+              >
+                Excluir Ficha
+              </button>
+              <button
+                onClick={() => setSelectedRecord(null)}
+                className="px-4 py-2 rounded-xl bg-gold-500 text-white text-xs font-semibold"
+              >
+                Fechar
+              </button>
+            </div>
           </div>
         </div>
       )}

@@ -1,9 +1,14 @@
 # ========================================================================
-# BEAUTY STUDIO OS 2.0 — DOCKER COMPOSE PRODUÇÃO
+# BEAUTY STUDIO OS 2.0 — DOCKER COMPOSE PRODUÇÃO (HARDENED)
 # Domínio: https://camilalash.luanchaves.com.br
+# Secrets obrigatórios via --env-file "$HOME/.config/camilalash/prod.env"
 # ========================================================================
 
-version: '3.8'
+x-default-logging: &default-logging
+  driver: "json-file"
+  options:
+    max-size: "10m"
+    max-file: "3"
 
 services:
   # 1. Banco de Dados Relacional PostgreSQL 16
@@ -11,11 +16,13 @@ services:
     image: postgres:16-alpine
     container_name: camilalash_postgres_prod
     restart: unless-stopped
+    logging: *default-logging
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-camilalash_prod}
       POSTGRES_USER: ${POSTGRES_USER:-camilalash_admin}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-camilalash_secure_pass_2026}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
       PGDATA: /var/lib/postgresql/data/pgdata
+      TZ: America/Sao_Paulo
     volumes:
       - camilalash_pgdata_prod:/var/lib/postgresql/data
     healthcheck:
@@ -28,7 +35,7 @@ services:
     deploy:
       resources:
         limits:
-          memory: 2G
+          memory: 1536M
           cpus: '2.0'
 
   # 2. Redis 7 para Filas BullMQ e Rate Limiting
@@ -36,11 +43,20 @@ services:
     image: redis:7-alpine
     container_name: camilalash_redis_prod
     restart: unless-stopped
-    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD:-camilalash_redis_pass_2026}
+    logging: *default-logging
+    command: >
+      redis-server
+      --appendonly yes
+      --maxmemory 256mb
+      --maxmemory-policy noeviction
+      --requirepass ${REDIS_PASSWORD:?REDIS_PASSWORD is required}
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASSWORD:?REDIS_PASSWORD is required}
+      TZ: America/Sao_Paulo
     volumes:
       - camilalash_redisdata_prod:/data
     healthcheck:
-      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD:-camilalash_redis_pass_2026}", "ping"]
+      test: ["CMD", "redis-cli", "ping"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -49,8 +65,8 @@ services:
     deploy:
       resources:
         limits:
-          memory: 512M
-          cpus: '1.0'
+          memory: 384M
+          cpus: '0.5'
 
   # 3. Backend API Express + Frontend SPA Vite
   camilalash_api:
@@ -59,19 +75,24 @@ services:
       dockerfile: Dockerfile
     container_name: camilalash_api_prod
     restart: unless-stopped
+    logging: *default-logging
     ports:
-      - "${PORT:-8181}:80"
+      - "127.0.0.1:${PORT:-8181}:80"
     environment:
       NODE_ENV: production
       PORT: 80
-      DATABASE_URL: postgresql://${POSTGRES_USER:-camilalash_admin}:${POSTGRES_PASSWORD:-camilalash_secure_pass_2026}@camilalash_postgres:5432/${POSTGRES_DB:-camilalash_prod}?schema=public
-      REDIS_URL: redis://:${REDIS_PASSWORD:-camilalash_redis_pass_2026}@camilalash_redis:6379
-      REDIS_PASSWORD: ${REDIS_PASSWORD:-camilalash_redis_pass_2026}
-      JWT_SECRET: ${JWT_SECRET:-camilalash_enterprise_jwt_secret_super_secure_key_2026}
-      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:-camilalash_refresh_secret_key_2026}
-      REFRESH_TOKEN_SECRET: ${REFRESH_TOKEN_SECRET:-${JWT_REFRESH_SECRET:-camilalash_refresh_secret_key_2026}}
-      CORS_ORIGIN: "https://camilalash.luanchaves.com.br,http://localhost:8181"
+      TZ: America/Sao_Paulo
       TIMEZONE: America/Sao_Paulo
+      DATABASE_URL: postgresql://${POSTGRES_USER:-camilalash_admin}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@camilalash_postgres:5432/${POSTGRES_DB:-camilalash_prod}?schema=public
+      REDIS_URL: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD is required}@camilalash_redis:6379
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?JWT_REFRESH_SECRET is required}
+      CORS_ORIGIN: ${CORS_ORIGIN:-https://camilalash.luanchaves.com.br}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      GOOGLE_REDIRECT_URI: ${GOOGLE_REDIRECT_URI:-}
+      WHATSAPP_API_TOKEN: ${WHATSAPP_API_TOKEN:-}
+      WHATSAPP_PHONE_NUMBER_ID: ${WHATSAPP_PHONE_NUMBER_ID:-}
     depends_on:
       camilalash_postgres:
         condition: service_healthy
@@ -82,23 +103,33 @@ services:
     deploy:
       resources:
         limits:
-          memory: 2G
-          cpus: '2.0'
+          memory: 1G
+          cpus: '1.5'
 
-  # 4. Background Worker BullMQ (WhatsApp & Lembretes)
+  # 4. Background Worker BullMQ Dedicado (sem duplicação com a API)
   camilalash_worker:
     build:
       context: .
       dockerfile: Dockerfile
     container_name: camilalash_worker_prod
     restart: unless-stopped
+    logging: *default-logging
     command: ["node", "server/worker.js"]
     environment:
       NODE_ENV: production
-      DATABASE_URL: postgresql://${POSTGRES_USER:-camilalash_admin}:${POSTGRES_PASSWORD:-camilalash_secure_pass_2026}@camilalash_postgres:5432/${POSTGRES_DB:-camilalash_prod}?schema=public
-      REDIS_URL: redis://:${REDIS_PASSWORD:-camilalash_redis_pass_2026}@camilalash_redis:6379
-      REDIS_PASSWORD: ${REDIS_PASSWORD:-camilalash_redis_pass_2026}
+      TZ: America/Sao_Paulo
       TIMEZONE: America/Sao_Paulo
+      WORKER_HEALTH_PORT: 8090
+      DATABASE_URL: postgresql://${POSTGRES_USER:-camilalash_admin}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@camilalash_postgres:5432/${POSTGRES_DB:-camilalash_prod}?schema=public
+      REDIS_URL: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD is required}@camilalash_redis:6379
+      WHATSAPP_API_TOKEN: ${WHATSAPP_API_TOKEN:-}
+      WHATSAPP_PHONE_NUMBER_ID: ${WHATSAPP_PHONE_NUMBER_ID:-}
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8090/health"]
+      interval: 30s
+      timeout: 5s
+      start_period: 15s
+      retries: 3
     depends_on:
       camilalash_postgres:
         condition: service_healthy
@@ -109,37 +140,31 @@ services:
     deploy:
       resources:
         limits:
-          memory: 512M
-          cpus: '1.0'
+          memory: 384M
+          cpus: '0.5'
 
-  # 5. Cloudflare Tunnel Connector
-  camilalash_cloudflared:
-    image: cloudflare/cloudflared:latest
-    container_name: camilalash_cloudflared_prod
-    restart: unless-stopped
-    command: tunnel --no-autoupdate run
-    environment:
-      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-}
-    networks:
-      - camilalash_net_prod
-    depends_on:
-      - camilalash_api
-
-  # 6. Backup Automatizado Diário
+  # 5. Backup Automatizado Diário (Retenção 30 dias)
   camilalash_backup:
     image: prodrigestivill/postgres-backup-local:16
     container_name: camilalash_backup_prod
     restart: unless-stopped
+    logging: *default-logging
     environment:
       POSTGRES_HOST: camilalash_postgres
       POSTGRES_DB: ${POSTGRES_DB:-camilalash_prod}
       POSTGRES_USER: ${POSTGRES_USER:-camilalash_admin}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-camilalash_secure_pass_2026}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
       SCHEDULE: "@daily"
       BACKUP_KEEP_DAYS: 30
       BACKUP_KEEP_WEEKS: 8
       BACKUP_KEEP_MONTHS: 12
       HEALTHCHECK_PORT: 8080
+      TZ: America/Sao_Paulo
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:8080/"]
+      interval: 60s
+      timeout: 5s
+      retries: 3
     volumes:
       - ./backups/prod:/backups
     depends_on:
@@ -147,6 +172,11 @@ services:
         condition: service_healthy
     networks:
       - camilalash_net_prod
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+          cpus: '0.5'
 
 volumes:
   camilalash_pgdata_prod:

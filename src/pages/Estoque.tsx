@@ -22,12 +22,23 @@ export const Estoque: React.FC = () => {
 
   // Form state
   const [name, setName] = useState('');
-  const [category, setCategory] = useState('Fios de Extensão');
+  const [category, setCategory] = useState('LASHES');
   const [quantity, setQuantity] = useState(1);
   const [minQuantity, setMinQuantity] = useState(2);
   const [costPrice, setCostPrice] = useState(30);
   const [unit, setUnit] = useState('un');
   const [lotNumber, setLotNumber] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const CATEGORY_LABELS: Record<string, string> = {
+    LASHES: 'Fios de Extensão',
+    ADHESIVES: 'Adesivos & Colas',
+    DISPOSABLES: 'Descartáveis',
+    HYGIENE: 'Químicos & Higienização',
+    TOOLS: 'Pinças & Ferramentas',
+    RETAIL: 'Revenda',
+    OTHER: 'Outros',
+  };
 
   const loadInventory = async () => {
     setIsLoading(true);
@@ -49,6 +60,8 @@ export const Estoque: React.FC = () => {
 
   const handleAddItem = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
+    setIsSubmitting(true);
     try {
       const newItem = await inventoryService.createItem({
         name: name.trim(),
@@ -65,8 +78,21 @@ export const Estoque: React.FC = () => {
       setIsModalOpen(false);
       setName('');
       setLotNumber('');
-    } catch (err: any) {
-      toast.error(err.message || 'Erro ao cadastrar insumo.');
+    } catch (err: unknown) {
+      toast.error((err as Error).message || 'Erro ao cadastrar insumo.');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleDeleteItem = async (item: InventoryItem) => {
+    if (!window.confirm(`Deseja remover "${item.name}" do estoque?`)) return;
+    try {
+      await inventoryService.deleteItem(item.id);
+      setItems((prev) => prev.filter((i) => i.id !== item.id));
+      toast.success('Insumo removido do estoque.');
+    } catch (err: unknown) {
+      toast.error((err as Error).message || 'Erro ao remover insumo.');
     }
   };
 
@@ -193,7 +219,7 @@ export const Estoque: React.FC = () => {
                         <div>{item.name}</div>
                         {item.sku && <span className="text-[10px] text-studio-muted">{item.sku}</span>}
                       </td>
-                      <td className="px-4 py-3 text-studio-muted">{item.category}</td>
+                      <td className="px-4 py-3 text-studio-muted">{CATEGORY_LABELS[item.category] || item.category}</td>
                       <td className="px-4 py-3 text-studio-muted">
                         {item.lot_number ? (
                           <div>
@@ -238,6 +264,13 @@ export const Estoque: React.FC = () => {
                             title="Dar entrada (+1)"
                           >
                             +1
+                          </button>
+                          <button
+                            onClick={() => handleDeleteItem(item)}
+                            className="p-1 px-2 rounded-lg border border-rose-200 hover:bg-rose-50 text-rose-600 font-bold"
+                            title="Excluir insumo"
+                          >
+                            ×
                           </button>
                         </div>
                       </td>
@@ -291,11 +324,13 @@ export const Estoque: React.FC = () => {
                     onChange={(e) => setCategory(e.target.value)}
                     className="w-full px-3 py-2 rounded-xl border border-champagne-300 dark:border-studio-darkBorder bg-champagne-50/50 dark:bg-studio-darkBg text-sm text-studio-text dark:text-champagne-100"
                   >
-                    <option value="Fios de Extensão">Fios de Extensão</option>
-                    <option value="Adesivos & Colas">Adesivos & Colas</option>
-                    <option value="Descartáveis">Descartáveis</option>
-                    <option value="Químicos & Higienização">Químicos & Higienização</option>
-                    <option value="Revenda">Revenda</option>
+                    <option value="LASHES">Fios de Extensão</option>
+                    <option value="ADHESIVES">Adesivos & Colas</option>
+                    <option value="DISPOSABLES">Descartáveis</option>
+                    <option value="HYGIENE">Químicos & Higienização</option>
+                    <option value="TOOLS">Pinças & Ferramentas</option>
+                    <option value="RETAIL">Revenda</option>
+                    <option value="OTHER">Outros</option>
                   </select>
                 </div>
 

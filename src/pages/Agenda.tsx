@@ -1,648 +1,781 @@
 // ========================================================================
-// SISTEMA DE GESTÃO — CAMILA RODRIGUES BEAUTY STUDIO
-// Page: Agenda.tsx (Gestão Completa de Horários, Atendimentos & Exclusão)
+// CAMILA RODRIGUES BEAUTY STUDIO 2.0 — AGENDA OPERACIONAL INTELIGENTE
+// Timeline Diária, Grade Semanal, Calendário Mensal, Drawer de Detalhes & Pagamentos
 // ========================================================================
 
 import React, { useState, useEffect, useMemo } from 'react';
 import {
   format,
-  addDays,
-  subDays,
   startOfWeek,
-  endOfWeek,
-  eachDayOfInterval,
-  isSameDay,
-  parseISO,
-  setHours,
-  setMinutes,
-  addMinutes,
+  addDays,
+  addMonths,
+  subMonths,
   startOfMonth,
   endOfMonth,
+  eachDayOfInterval,
+  isSameDay,
+  isToday,
+  parseISO,
+  addMinutes,
 } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 import {
-  Plus,
+  Calendar as CalendarIcon,
   ChevronLeft,
   ChevronRight,
-  AlertCircle,
-  Send,
+  Plus,
+  Clock,
+  CheckCircle2,
+  XCircle,
+  AlertTriangle,
   Edit2,
   Trash2,
-  CheckCircle2,
+  DollarSign,
+  Phone,
+  Sparkles,
+  UserCheck,
+  PlayCircle,
+  X,
+  CreditCard,
+  RotateCcw,
 } from 'lucide-react';
-import { Appointment, Client, Service, PaymentMethod, AppointmentStatus, AppointmentType } from '../types';
-import { formatBRL, formatDate, formatTime, getWhatsAppLink } from '../utils/formatters';
-import { appointmentsService, AppointmentDTO } from '../services/appointments.service';
+import { appointmentsService } from '../services/appointments.service';
 import { clientsService } from '../services/clients.service';
 import { servicesService } from '../services/services.service';
 import { financeService } from '../services/finance.service';
+import { Appointment, Client, Service, AppointmentStatus, AppointmentType, PaymentMethod } from '../types';
+import { formatBRL, formatTime } from '../utils/formatters';
 import { checkAppointmentConflict } from '../utils/conflictDetector';
-import { calculateRemainingAmount } from '../utils/financialMath';
 import { Button } from '../components/common/Button';
-import { Input } from '../components/common/Input';
-import { Select } from '../components/common/Select';
-import { CurrencyInput } from '../components/common/CurrencyInput';
 import { Modal } from '../components/common/Modal';
-import { ConfirmDialog } from '../components/common/ConfirmDialog';
-import { AppointmentStatusBadge } from '../components/common/Badge';
+import { Input } from '../components/common/Input';
 import { toast } from 'sonner';
 
-type ViewMode = 'day' | 'week' | 'month';
+const TIMELINE_HOURS = Array.from({ length: 13 }, (_, i) => i + 8); // 08:00 to 20:00
+
+const STATUS_META: Record<AppointmentStatus, { label: string; badge: string; border: string }> = {
+  scheduled: {
+    label: 'Agendado',
+    badge: 'bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-950/40 dark:text-sky-300 dark:border-sky-800/50',
+    border: 'border-l-sky-500',
+  },
+  confirmed: {
+    label: 'Confirmado',
+    badge: 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800/50',
+    border: 'border-l-emerald-500',
+  },
+  in_progress: {
+    label: 'Em Atendimento',
+    badge: 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800/50',
+    border: 'border-l-amber-500',
+  },
+  completed: {
+    label: 'Concluído',
+    badge: 'bg-gold-50 text-gold-700 border-gold-300 dark:bg-gold-950/40 dark:text-gold-300 dark:border-gold-700/50',
+    border: 'border-l-gold-500',
+  },
+  cancelled: {
+    label: 'Cancelado',
+    badge: 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-800/50',
+    border: 'border-l-rose-400',
+  },
+  no_show: {
+    label: 'Não Compareceu',
+    badge: 'bg-zinc-100 text-zinc-600 border-zinc-300 dark:bg-zinc-900 dark:text-zinc-400 dark:border-zinc-700',
+    border: 'border-l-zinc-400',
+  },
+  rescheduled: {
+    label: 'Reagendado',
+    badge: 'bg-purple-50 text-purple-700 border-purple-200 dark:bg-purple-950/40 dark:text-purple-300 dark:border-purple-800/50',
+    border: 'border-l-purple-400',
+  },
+};
+
+const PAYMENT_BADGE: Record<string, { label: string; className: string }> = {
+  fully_paid: { label: 'Quitado', className: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' },
+  deposit_paid: { label: 'Sinal Pago', className: 'bg-amber-500/10 text-amber-700 dark:text-amber-300' },
+  pending: { label: 'Pendente', className: 'bg-rose-500/10 text-rose-700 dark:text-rose-300' },
+  refunded: { label: 'Estornado', className: 'bg-zinc-500/10 text-zinc-600 dark:text-zinc-400' },
+};
 
 export const Agenda: React.FC = () => {
-  const [currentDate, setCurrentDate] = useState<Date>(new Date());
-  const [viewMode, setViewMode] = useState<ViewMode>('week');
+  const [currentDate, setCurrentDate] = useState(new Date());
+  const [viewMode, setViewMode] = useState<'day' | 'week' | 'month'>('week');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'pending_payment' | 'completed'>('all');
+
   const [appointments, setAppointments] = useState<Appointment[]>([]);
   const [clients, setClients] = useState<Client[]>([]);
   const [services, setServices] = useState<Service[]>([]);
   const [paymentMethods, setPaymentMethods] = useState<PaymentMethod[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
 
-  // Modal State
+  // Drawer state
+  const [selectedApp, setSelectedApp] = useState<Appointment | null>(null);
+  const [payAmount, setPayAmount] = useState('');
+  const [payMethodId, setPayMethodId] = useState('');
+  const [payNotes, setPayNotes] = useState('');
+  const [isProcessingPayment, setIsProcessingPayment] = useState(false);
+
+  // Booking / Edit Modal state
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [editingAppointment, setEditingAppointment] = useState<Appointment | null>(null);
-  const [isSubmitting, setIsSubmitting] = useState(false);
-
-  // Form State
-  const [selectedClientId, setSelectedClientId] = useState('');
-  const [isCreatingClientInline, setIsCreatingClientInline] = useState(false);
-  const [newClientName, setNewClientName] = useState('');
-  const [newClientPhone, setNewClientPhone] = useState('');
-
-  const [selectedServiceId, setSelectedServiceId] = useState('');
+  const [editingApp, setEditingApp] = useState<Appointment | null>(null);
+  const [clientId, setClientId] = useState('');
+  const [serviceId, setServiceId] = useState('');
   const [appointmentType, setAppointmentType] = useState<AppointmentType>('application');
-  const [appointmentDate, setAppointmentDate] = useState(format(new Date(), 'yyyy-MM-dd'));
-  const [appointmentTime, setAppointmentTime] = useState('09:00');
-  const [durationMinutes, setDurationMinutes] = useState(120);
-  const [totalAmount, setTotalAmount] = useState(120);
-  const [depositAmount, setDepositAmount] = useState(0);
-  const [paymentMethodId, setPaymentMethodId] = useState('');
+  const [dateStr, setDateStr] = useState(format(new Date(), 'yyyy-MM-dd'));
+  const [timeStr, setTimeStr] = useState('09:00');
+  const [totalAmount, setTotalAmount] = useState('0');
+  const [depositAmount, setDepositAmount] = useState('0');
+  const [bookingPaymentMethodId, setBookingPaymentMethodId] = useState('');
   const [notes, setNotes] = useState('');
   const [conflictWarning, setConflictWarning] = useState<string | null>(null);
-
-  // Cancellation Modal State
-  const [isCancelModalOpen, setIsCancelModalOpen] = useState(false);
-  const [cancellingAppId, setCancellingAppId] = useState<string | null>(null);
-  const [cancelReason, setCancelReason] = useState('');
-
-  // Delete Dialog State
-  const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
-  const [deletingAppointment, setDeletingAppointment] = useState<Appointment | null>(null);
-  const [isDeleting, setIsDeleting] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
 
   const loadData = async () => {
+    setIsLoading(true);
     try {
-      const [appData, cliData, srvData, pmData] = await Promise.all([
-        appointmentsService.getAll().catch(() => []),
-        clientsService.getAll().catch(() => []),
-        servicesService.getAll().catch(() => []),
-        financeService.getPaymentMethods().catch(() => []),
+      const [apps, cls, srvs, pms] = await Promise.all([
+        appointmentsService.getAll(),
+        clientsService.getAll(),
+        servicesService.getAll(),
+        financeService.getPaymentMethods(),
       ]);
-      setAppointments(appData);
-      setClients(cliData);
-      setServices(srvData.filter(s => s.is_active));
-      setPaymentMethods(pmData.filter(p => p.is_active));
+      setAppointments(apps);
+      setClients(cls);
+      setServices(srvs);
+      setPaymentMethods(pms);
+      if (selectedApp) {
+        const refreshed = apps.find((a) => a.id === selectedApp.id) || null;
+        setSelectedApp(refreshed);
+      }
     } catch (err: unknown) {
-      toast.error((err as Error).message);
+      toast.error((err as Error).message || 'Erro ao carregar agenda.');
+    } finally {
+      setIsLoading(false);
     }
   };
 
   useEffect(() => {
     loadData();
-    window.addEventListener('camilalash_storage_update', loadData);
-    return () => window.removeEventListener('camilalash_storage_update', loadData);
   }, []);
 
   const populatedAppointments = useMemo(() => {
-    return appointments.map(app => {
-      const client = clients.find(c => c.id === app.client_id);
-      const service = services.find(s => s.id === app.service_id);
-      return { ...app, client, service };
-    });
+    return appointments.map((app) => ({
+      ...app,
+      client: app.client || clients.find((c) => c.id === app.client_id),
+      service: app.service || services.find((s) => s.id === app.service_id),
+    }));
   }, [appointments, clients, services]);
 
-  const handleOpenCreateModal = (targetDate?: Date) => {
-    setEditingAppointment(null);
-    setSelectedClientId(clients[0]?.id || '');
-    setIsCreatingClientInline(clients.length === 0);
-    setNewClientName('');
-    setNewClientPhone('');
+  const filteredAppointments = useMemo(() => {
+    return populatedAppointments.filter((a) => {
+      if (statusFilter === 'active') return !['cancelled', 'no_show', 'rescheduled'].includes(a.status);
+      if (statusFilter === 'pending_payment')
+        return a.remaining_amount > 0 && !['cancelled', 'no_show'].includes(a.status);
+      if (statusFilter === 'completed') return a.status === 'completed';
+      return true;
+    });
+  }, [populatedAppointments, statusFilter]);
 
-    const defaultService = services[0];
-    if (defaultService) {
-      setSelectedServiceId(defaultService.id);
-      setTotalAmount(defaultService.price);
-      setDurationMinutes(defaultService.duration_minutes);
+  const weekDays = useMemo(() => {
+    const start = startOfWeek(currentDate, { weekStartsOn: 1 });
+    return Array.from({ length: 7 }, (_, i) => addDays(start, i));
+  }, [currentDate]);
+
+  const monthDays = useMemo(() => {
+    const start = startOfWeek(startOfMonth(currentDate), { weekStartsOn: 1 });
+    const end = addDays(startOfWeek(endOfMonth(currentDate), { weekStartsOn: 1 }), 6);
+    return eachDayOfInterval({ start, end });
+  }, [currentDate]);
+
+  // Period KPIs
+  const periodStats = useMemo(() => {
+    const periodApps = populatedAppointments.filter((app) => {
+      const d = parseISO(app.start_time);
+      if (viewMode === 'day') return isSameDay(d, currentDate);
+      if (viewMode === 'week') return weekDays.some((wd) => isSameDay(d, wd));
+      return d.getMonth() === currentDate.getMonth() && d.getFullYear() === currentDate.getFullYear();
+    });
+
+    const activeApps = periodApps.filter((a) => !['cancelled', 'no_show'].includes(a.status));
+    const expectedRevenue = activeApps.reduce((acc, a) => acc + a.total_amount, 0);
+    const pendingReceivable = activeApps.reduce((acc, a) => acc + a.remaining_amount, 0);
+    const confirmedOrDone = activeApps.filter((a) => a.status === 'confirmed' || a.status === 'completed').length;
+
+    return {
+      total: activeApps.length,
+      expectedRevenue,
+      pendingReceivable,
+      confirmedOrDone,
+    };
+  }, [populatedAppointments, viewMode, currentDate, weekDays]);
+
+  const handleNavigate = (dir: -1 | 1) => {
+    if (viewMode === 'month') {
+      setCurrentDate(dir === 1 ? addMonths(currentDate, 1) : subMonths(currentDate, 1));
+    } else if (viewMode === 'week') {
+      setCurrentDate(addDays(currentDate, dir * 7));
+    } else {
+      setCurrentDate(addDays(currentDate, dir));
     }
+  };
 
+  const handleOpenNewModal = (targetDate?: Date, presetHour?: string) => {
+    setEditingApp(null);
+    setClientId(clients[0]?.id || '');
+    const defaultSrv = services.find((s) => s.is_active) || services[0];
+    setServiceId(defaultSrv?.id || '');
     setAppointmentType('application');
-    setAppointmentDate(format(targetDate || currentDate, 'yyyy-MM-dd'));
-    setAppointmentTime('09:00');
-    setDepositAmount(0);
-    setPaymentMethodId(paymentMethods[0]?.id || '');
+    setDateStr(format(targetDate || currentDate, 'yyyy-MM-dd'));
+    setTimeStr(presetHour || '09:00');
+    setTotalAmount(defaultSrv ? String(defaultSrv.price) : '0');
+    setDepositAmount('0');
+    setBookingPaymentMethodId(paymentMethods[0]?.id || '');
     setNotes('');
     setConflictWarning(null);
     setIsModalOpen(true);
   };
 
   const handleOpenEditModal = (app: Appointment) => {
-    setEditingAppointment(app);
-    setSelectedClientId(app.client_id);
-    setIsCreatingClientInline(false);
-    setSelectedServiceId(app.service_id);
+    setEditingApp(app);
+    setClientId(app.client_id);
+    setServiceId(app.service_id);
     setAppointmentType(app.appointment_type);
-    setAppointmentDate(app.start_time.split('T')[0]);
-    setAppointmentTime(formatTime(app.start_time));
-    setDurationMinutes(app.duration_minutes);
-    setTotalAmount(app.total_amount);
-    setDepositAmount(app.deposit_amount);
-    setPaymentMethodId(app.payment_method_id || '');
+    const localStart = parseISO(app.start_time);
+    setDateStr(format(localStart, 'yyyy-MM-dd'));
+    setTimeStr(format(localStart, 'HH:mm'));
+    setTotalAmount(String(app.total_amount));
+    setDepositAmount(String(app.deposit_amount));
+    setBookingPaymentMethodId(app.payment_method_id || paymentMethods[0]?.id || '');
     setNotes(app.notes || '');
     setConflictWarning(null);
+    setSelectedApp(null);
     setIsModalOpen(true);
   };
 
-  const handleOpenDeleteDialog = (app: Appointment, e?: React.MouseEvent) => {
-    if (e) e.stopPropagation();
-    setDeletingAppointment(app);
-    setIsDeleteDialogOpen(true);
+  const handleOpenDrawer = (app: Appointment) => {
+    setSelectedApp(app);
+    setPayAmount(app.remaining_amount > 0 ? String(app.remaining_amount.toFixed(2)) : '');
+    setPayMethodId(app.payment_method_id || paymentMethods[0]?.id || '');
+    setPayNotes('');
   };
 
-  const handleConfirmDelete = async () => {
-    if (!deletingAppointment) return;
-    setIsDeleting(true);
-    try {
-      await appointmentsService.delete(deletingAppointment.id);
-      toast.success('Agendamento excluído da agenda com sucesso!');
-      setIsDeleteDialogOpen(false);
-      setIsModalOpen(false);
-      setDeletingAppointment(null);
-      loadData();
-    } catch (err: unknown) {
-      toast.error((err as Error).message || 'Erro ao excluir agendamento.');
-    } finally {
-      setIsDeleting(false);
+  const handleServiceChange = (newServiceId: string, type: AppointmentType = appointmentType) => {
+    setServiceId(newServiceId);
+    const srv = services.find((s) => s.id === newServiceId);
+    if (srv) {
+      setTotalAmount(String(type === 'maintenance' ? srv.maintenance_price || srv.price : srv.price));
     }
   };
 
-  const handleServiceChange = (serviceId: string) => {
-    setSelectedServiceId(serviceId);
-    const service = services.find(s => s.id === serviceId);
-    if (service) {
-      if (appointmentType === 'maintenance') {
-        setTotalAmount(service.maintenance_price);
-        setDurationMinutes(service.maintenance_duration_minutes);
-      } else {
-        setTotalAmount(service.price);
-        setDurationMinutes(service.duration_minutes);
-      }
-    }
-  };
-
-  const handleTypeChange = (type: AppointmentType) => {
-    setAppointmentType(type);
-    const service = services.find(s => s.id === selectedServiceId);
-    if (service) {
-      if (type === 'maintenance') {
-        setTotalAmount(service.maintenance_price);
-        setDurationMinutes(service.maintenance_duration_minutes);
-      } else {
-        setTotalAmount(service.price);
-        setDurationMinutes(service.duration_minutes);
-      }
-    }
-  };
-
-  // Verificação de conflito em tempo real ao editar campos de horário
+  // Real-time conflict check using populatedAppointments
   useEffect(() => {
-    if (!isModalOpen || !appointmentDate || !appointmentTime || !durationMinutes) return;
-
-    try {
-      const [hours, minutes] = appointmentTime.split(':').map(Number);
-      const start = setMinutes(setHours(new Date(`${appointmentDate}T00:00:00`), hours), minutes);
-      const end = addMinutes(start, durationMinutes);
-
-      const conflict = checkAppointmentConflict(
-        start.toISOString(),
-        end.toISOString(),
-        appointments,
-        editingAppointment?.id
-      );
-
-      if (conflict.hasConflict) {
-        setConflictWarning(conflict.message || 'Horário em conflito com outro atendimento.');
-      } else {
-        setConflictWarning(null);
-      }
-    } catch {
-      // ignore parsing errors
+    if (!isModalOpen || !dateStr || !timeStr || !serviceId) {
+      setConflictWarning(null);
+      return;
     }
-  }, [appointmentDate, appointmentTime, durationMinutes, appointments, editingAppointment, isModalOpen]);
+    const srv = services.find((s) => s.id === serviceId);
+    const duration = appointmentType === 'maintenance' ? srv?.maintenance_duration_minutes || 90 : srv?.duration_minutes || 120;
+    const startDt = new Date(`${dateStr}T${timeStr}:00`);
+    if (Number.isNaN(startDt.getTime())) return;
+    const endDt = addMinutes(startDt, duration);
+    const res = checkAppointmentConflict(startDt, endDt, populatedAppointments, editingApp?.id);
+    setConflictWarning(res.hasConflict ? res.message || 'Conflito de horário detectado.' : null);
+  }, [isModalOpen, dateStr, timeStr, serviceId, appointmentType, populatedAppointments, editingApp, services]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setIsSubmitting(true);
-
-    try {
-      let finalClientId = selectedClientId;
-
-      // Criação inline de cliente
-      if (isCreatingClientInline) {
-        if (!newClientName.trim() || !newClientPhone.trim()) {
-          toast.error('Informe o nome e WhatsApp da nova cliente.');
-          setIsSubmitting(false);
-          return;
-        }
-
-        const createdClient = await clientsService.create({
-          full_name: newClientName.trim(),
-          whatsapp: newClientPhone.replace(/\D/g, ''),
-          status: 'active',
-        });
-        finalClientId = createdClient.id;
-      }
-
-      if (!finalClientId) {
-        toast.error('Selecione ou cadastre uma cliente.');
-        setIsSubmitting(false);
-        return;
-      }
-
-      const [hours, minutes] = appointmentTime.split(':').map(Number);
-      const start = setMinutes(setHours(new Date(`${appointmentDate}T00:00:00`), hours), minutes);
-      const end = addMinutes(start, durationMinutes);
-
-      const dto: AppointmentDTO = {
-        client_id: finalClientId,
-        service_id: selectedServiceId,
-        appointment_type: appointmentType,
-        start_time: start.toISOString(),
-        end_time: end.toISOString(),
-        duration_minutes: durationMinutes,
-        total_amount: totalAmount,
-        deposit_amount: depositAmount,
-        payment_method_id: paymentMethodId || undefined,
-        notes,
-      };
-
-      if (editingAppointment) {
-        await appointmentsService.update(editingAppointment.id, dto);
-        toast.success('Agendamento atualizado com sucesso!');
-      } else {
-        await appointmentsService.create(dto);
-        toast.success('Novo horário agendado com sucesso!');
-      }
-
-      setIsModalOpen(false);
-      loadData();
-    } catch (err: unknown) {
-      toast.error((err as Error).message || 'Erro ao salvar agendamento.');
-    } finally {
-      setIsSubmitting(false);
+    if (isSaving) return;
+    if (!clientId || !serviceId) {
+      toast.error('Selecione a cliente e o procedimento.');
+      return;
     }
-  };
-
-  const handleStatusChange = async (appId: string, status: AppointmentStatus) => {
-    if (status === 'cancelled') {
-      setCancellingAppId(appId);
-      setCancelReason('');
-      setIsCancelModalOpen(true);
+    if (conflictWarning) {
+      toast.error(conflictWarning);
       return;
     }
 
+    const srv = services.find((s) => s.id === serviceId);
+    const duration = appointmentType === 'maintenance' ? srv?.maintenance_duration_minutes || 90 : srv?.duration_minutes || 120;
+    const startDt = new Date(`${dateStr}T${timeStr}:00`);
+    const endDt = addMinutes(startDt, duration);
+
+    setIsSaving(true);
     try {
-      await appointmentsService.updateStatus(appId, status);
-      toast.success(status === 'completed' ? 'Atendimento concluído! Lançamento financeiro registrado.' : `Status alterado para "${status}".`);
-      loadData();
+      const dto = {
+        client_id: clientId,
+        service_id: serviceId,
+        appointment_type: appointmentType,
+        start_time: startDt.toISOString(),
+        end_time: endDt.toISOString(),
+        duration_minutes: duration,
+        total_amount: Number(totalAmount) || 0,
+        deposit_amount: Number(depositAmount) || 0,
+        payment_method_id: bookingPaymentMethodId || undefined,
+        notes: notes.trim() || undefined,
+      };
+
+      if (editingApp) {
+        await appointmentsService.update(editingApp.id, dto);
+        toast.success('Agendamento atualizado com sucesso!');
+      } else {
+        await appointmentsService.create(dto);
+        toast.success('Agendamento criado com sucesso!');
+      }
+      setIsModalOpen(false);
+      await loadData();
     } catch (err: unknown) {
-      toast.error((err as Error).message);
+      toast.error((err as Error).message || 'Erro ao salvar agendamento.');
+    } finally {
+      setIsSaving(false);
     }
   };
 
-  const handleConfirmCancel = async () => {
-    if (!cancellingAppId) return;
+  const handleUpdateStatus = async (app: Appointment, status: AppointmentStatus) => {
     try {
-      await appointmentsService.updateStatus(cancellingAppId, 'cancelled', cancelReason);
-      toast.success('Agendamento cancelado.');
-      setIsCancelModalOpen(false);
-      loadData();
+      await appointmentsService.updateStatus(app.id, status);
+      const label = STATUS_META[status]?.label || status;
+      toast.success(`Status atualizado para "${label}".`);
+      await loadData();
     } catch (err: unknown) {
-      toast.error((err as Error).message);
+      toast.error((err as Error).message || 'Erro ao atualizar status.');
     }
   };
 
-  // Range de dias para a visualização
-  const weekDays = useMemo(() => {
-    const start = startOfWeek(currentDate, { weekStartsOn: 1 });
-    const end = endOfWeek(currentDate, { weekStartsOn: 1 });
-    return eachDayOfInterval({ start, end });
-  }, [currentDate]);
+  const handleRecordPayment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedApp || isProcessingPayment) return;
+    const val = Number(payAmount.replace(',', '.'));
+    if (!Number.isFinite(val) || val <= 0) {
+      toast.error('Informe um valor válido para o pagamento.');
+      return;
+    }
+
+    setIsProcessingPayment(true);
+    try {
+      await appointmentsService.recordPayment(selectedApp.id, {
+        amount: val,
+        payment_method_id: payMethodId || undefined,
+        notes: payNotes.trim() || undefined,
+      });
+      toast.success(`Pagamento de ${formatBRL(val)} registrado no financeiro!`);
+      setPayNotes('');
+      await loadData();
+    } catch (err: unknown) {
+      toast.error((err as Error).message || 'Erro ao registrar pagamento.');
+    } finally {
+      setIsProcessingPayment(false);
+    }
+  };
+
+  const handleRefund = async (app: Appointment) => {
+    if (!window.confirm('Confirmar estorno integral dos pagamentos recebidos deste atendimento?')) return;
+    try {
+      await appointmentsService.refund(app.id, { reason: 'Estorno solicitado pela agenda' });
+      toast.success('Estorno registrado com sucesso.');
+      await loadData();
+    } catch (err: unknown) {
+      toast.error((err as Error).message || 'Erro ao processar estorno.');
+    }
+  };
+
+  const handleDelete = async (app: Appointment) => {
+    if (!window.confirm(`Deseja excluir o agendamento de ${app.client?.full_name || 'cliente'}?`)) return;
+    try {
+      await appointmentsService.delete(app.id);
+      setSelectedApp(null);
+      toast.success('Agendamento excluído.');
+      await loadData();
+    } catch (err: unknown) {
+      toast.error((err as Error).message || 'Erro ao excluir agendamento.');
+    }
+  };
+
+  const nowHour = new Date().getHours();
+  const nowMin = new Date().getMinutes();
 
   return (
-    <div className="space-y-6 animate-fadeIn">
-      
-      {/* Header Controls */}
-      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 p-5 rounded-3xl bg-white dark:bg-studio-darkCard border border-champagne-300 dark:border-studio-darkBorder shadow-sm">
-        
-        <div className="flex items-center gap-3">
-          <div className="flex items-center gap-1 bg-champagne-100 dark:bg-studio-darkBorder p-1 rounded-xl">
+    <div className="space-y-5">
+      {/* Header & Primary Action */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl sm:text-3xl font-serif font-bold text-studio-text dark:text-champagne-100 flex items-center gap-2.5">
+            <CalendarIcon className="w-6 h-6 text-gold-500" />
+            Central de Agenda & Atendimentos
+          </h1>
+          <p className="text-xs sm:text-sm text-studio-muted dark:text-champagne-400 mt-0.5">
+            Controle operacional em tempo real com proteção transacional contra conflitos e gestão financeira independente.
+          </p>
+        </div>
+
+        <Button variant="primary" leftIcon={<Plus className="w-4 h-4" />} onClick={() => handleOpenNewModal()}>
+          Novo Agendamento
+        </Button>
+      </div>
+
+      {/* Operational KPI Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="card p-4">
+          <span className="text-[11px] font-semibold uppercase tracking-wider text-studio-muted">Atendimentos ({viewMode === 'day' ? 'Dia' : viewMode === 'week' ? 'Semana' : 'Mês'})</span>
+          <div className="text-2xl font-serif font-bold text-studio-text dark:text-champagne-100 mt-1">{periodStats.total}</div>
+        </div>
+        <div className="card p-4">
+          <span className="text-[11px] font-semibold uppercase tracking-wider text-studio-muted">Confirmados / Concluídos</span>
+          <div className="text-2xl font-serif font-bold text-emerald-600 dark:text-emerald-400 mt-1">{periodStats.confirmedOrDone}</div>
+        </div>
+        <div className="card p-4">
+          <span className="text-[11px] font-semibold uppercase tracking-wider text-studio-muted">Receita Prevista</span>
+          <div className="text-2xl font-serif font-bold text-gold-600 dark:text-gold-400 mt-1">{formatBRL(periodStats.expectedRevenue)}</div>
+        </div>
+        <div className="card p-4">
+          <span className="text-[11px] font-semibold uppercase tracking-wider text-studio-muted">Saldo a Receber</span>
+          <div className="text-2xl font-serif font-bold text-amber-600 dark:text-amber-400 mt-1">{formatBRL(periodStats.pendingReceivable)}</div>
+        </div>
+      </div>
+
+      {/* Navigation & Filter Toolbar */}
+      <div className="card p-3 sm:p-4 flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
+        <div className="flex items-center justify-between sm:justify-start gap-2">
+          <div className="flex items-center gap-1">
             <button
-              onClick={() => setCurrentDate(subDays(currentDate, viewMode === 'week' ? 7 : 1))}
-              className="p-1.5 rounded-lg hover:bg-white dark:hover:bg-studio-darkCard text-studio-text dark:text-champagne-100 transition-colors"
-              title="Período anterior"
+              onClick={() => handleNavigate(-1)}
+              aria-label="Período anterior"
+              className="p-2 rounded-xl border border-champagne-200 dark:border-studio-darkBorder hover:bg-champagne-100 dark:hover:bg-studio-darkBorder transition-colors"
             >
               <ChevronLeft className="w-4 h-4" />
             </button>
             <button
               onClick={() => setCurrentDate(new Date())}
-              className="px-3 py-1 text-xs font-bold text-gold-700 dark:text-gold-300 hover:bg-white dark:hover:bg-studio-darkCard rounded-lg transition-colors"
+              className="px-3 py-1.5 rounded-xl border border-champagne-200 dark:border-studio-darkBorder text-xs font-semibold hover:bg-champagne-100 dark:hover:bg-studio-darkBorder transition-colors"
             >
               Hoje
             </button>
             <button
-              onClick={() => setCurrentDate(addDays(currentDate, viewMode === 'week' ? 7 : 1))}
-              className="p-1.5 rounded-lg hover:bg-white dark:hover:bg-studio-darkCard text-studio-text dark:text-champagne-100 transition-colors"
-              title="Próximo período"
+              onClick={() => handleNavigate(1)}
+              aria-label="Próximo período"
+              className="p-2 rounded-xl border border-champagne-200 dark:border-studio-darkBorder hover:bg-champagne-100 dark:hover:bg-studio-darkBorder transition-colors"
             >
               <ChevronRight className="w-4 h-4" />
             </button>
           </div>
 
-          <h2 className="font-serif text-lg sm:text-xl font-bold text-studio-text dark:text-champagne-100 capitalize">
-            {format(currentDate, "MMMM 'de' yyyy", { locale: ptBR })}
+          <h2 className="font-serif font-bold text-base sm:text-lg capitalize text-studio-text dark:text-champagne-100 ml-1 truncate">
+            {viewMode === 'day'
+              ? format(currentDate, "EEEE, dd 'de' MMMM", { locale: ptBR })
+              : viewMode === 'week'
+              ? `${format(weekDays[0], 'dd MMM', { locale: ptBR })} — ${format(weekDays[6], 'dd MMM yyyy', { locale: ptBR })}`
+              : format(currentDate, "MMMM 'de' yyyy", { locale: ptBR })}
           </h2>
         </div>
 
-        <div className="flex items-center gap-2">
-          {/* View Mode Selector */}
-          <div className="flex bg-champagne-100 dark:bg-studio-darkBorder p-1 rounded-xl text-xs font-semibold">
-            {(['day', 'week', 'month'] as ViewMode[]).map(mode => (
+        <div className="flex flex-wrap items-center justify-between lg:justify-end gap-2">
+          {/* Quick Status Filters */}
+          <div className="flex items-center gap-1 bg-champagne-100/70 dark:bg-studio-darkBg p-1 rounded-xl text-[11px] font-semibold">
+            {[
+              { id: 'all', label: 'Todos' },
+              { id: 'active', label: 'Ativos' },
+              { id: 'pending_payment', label: 'Pgto Pendente' },
+              { id: 'completed', label: 'Concluídos' },
+            ].map((f) => (
               <button
-                key={mode}
-                onClick={() => setViewMode(mode)}
-                className={`px-3 py-1.5 rounded-lg transition-all capitalize ${
-                  viewMode === mode
-                    ? 'bg-gold-500 text-white shadow-xs font-bold'
-                    : 'text-studio-muted hover:text-studio-text dark:text-champagne-300'
+                key={f.id}
+                onClick={() => setStatusFilter(f.id as typeof statusFilter)}
+                className={`px-2.5 py-1 rounded-lg transition-all ${
+                  statusFilter === f.id
+                    ? 'bg-white dark:bg-studio-darkCard text-gold-700 dark:text-gold-300 shadow-xs'
+                    : 'text-studio-muted hover:text-studio-text'
                 }`}
               >
-                {mode === 'day' ? 'Dia' : mode === 'week' ? 'Semana' : 'Mês'}
+                {f.label}
               </button>
             ))}
           </div>
 
-          <Button
-            variant="primary"
-            size="sm"
-            onClick={() => handleOpenCreateModal()}
-            leftIcon={<Plus className="w-4 h-4" />}
-          >
-            Novo Horário
-          </Button>
+          {/* View Mode Switcher */}
+          <div className="flex items-center gap-1 bg-champagne-100/70 dark:bg-studio-darkBg p-1 rounded-xl text-xs font-semibold">
+            {[
+              { id: 'day', label: 'Timeline Dia' },
+              { id: 'week', label: 'Semana' },
+              { id: 'month', label: 'Mês' },
+            ].map((v) => (
+              <button
+                key={v.id}
+                onClick={() => setViewMode(v.id as 'day' | 'week' | 'month')}
+                className={`px-3 py-1 rounded-lg transition-all ${
+                  viewMode === v.id
+                    ? 'bg-gradient-to-r from-gold-500 to-gold-600 text-white shadow-xs'
+                    : 'text-studio-muted hover:text-studio-text'
+                }`}
+              >
+                {v.label}
+              </button>
+            ))}
+          </div>
         </div>
-
       </div>
 
-      {/* WEEK VIEW */}
-      {viewMode === 'week' && (
-        <div className="grid grid-cols-1 md:grid-cols-7 gap-3">
-          {weekDays.map(day => {
-            const isToday = isSameDay(day, new Date());
-            const dayApps = populatedAppointments.filter(a => isSameDay(parseISO(a.start_time), day));
+      {/* Main Calendar Canvas */}
+      {isLoading ? (
+        <div className="card p-12 text-center text-sm text-studio-muted">Carregando agenda do estúdio...</div>
+      ) : viewMode === 'day' ? (
+        /* ==================== DAY TIMELINE VIEW ==================== */
+        <div className="card overflow-hidden">
+          <div className="divide-y divide-champagne-200/70 dark:divide-studio-darkBorder">
+            {TIMELINE_HOURS.map((hour) => {
+              const hourLabel = `${String(hour).padStart(2, '0')}:00`;
+              const hourApps = filteredAppointments.filter((a) => {
+                const d = parseISO(a.start_time);
+                return isSameDay(d, currentDate) && d.getHours() === hour;
+              });
+              const isCurrentHour = isToday(currentDate) && nowHour === hour;
+
+              return (
+                <div
+                  key={hour}
+                  className={`flex items-stretch min-h-[68px] transition-colors ${
+                    isCurrentHour ? 'bg-gold-50/40 dark:bg-gold-950/15' : 'hover:bg-champagne-50/40 dark:hover:bg-studio-darkBg/40'
+                  }`}
+                >
+                  <div className="w-20 sm:w-24 shrink-0 p-3 border-r border-champagne-200/70 dark:border-studio-darkBorder flex flex-col justify-between">
+                    <span className={`text-xs font-bold ${isCurrentHour ? 'text-gold-600' : 'text-studio-muted'}`}>
+                      {hourLabel}
+                    </span>
+                    {isCurrentHour && (
+                      <span className="text-[10px] font-bold text-gold-600 uppercase tracking-wider">
+                        Agora ({String(nowHour).padStart(2, '0')}:{String(nowMin).padStart(2, '0')})
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="flex-1 p-2.5 flex flex-col sm:flex-row gap-2 items-stretch">
+                    {hourApps.length > 0 ? (
+                      hourApps.map((app) => {
+                        const meta = STATUS_META[app.status] || STATUS_META.scheduled;
+                        const payMeta = PAYMENT_BADGE[app.payment_status] || PAYMENT_BADGE.pending;
+                        return (
+                          <button
+                            key={app.id}
+                            onClick={() => handleOpenDrawer(app)}
+                            className={`flex-1 text-left p-3 rounded-xl border border-champagne-200 dark:border-studio-darkBorder border-l-4 ${meta.border} bg-white dark:bg-[#231F1B] hover:shadow-md transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-2`}
+                          >
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <span className="font-bold text-sm text-studio-text dark:text-champagne-100 truncate">
+                                  {app.client?.full_name || 'Cliente'}
+                                </span>
+                                <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${meta.badge}`}>
+                                  {meta.label}
+                                </span>
+                                <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${payMeta.className}`}>
+                                  {payMeta.label}
+                                </span>
+                              </div>
+                              <div className="text-xs text-studio-muted mt-1 flex items-center gap-3 flex-wrap">
+                                <span className="flex items-center gap-1">
+                                  <Sparkles className="w-3 h-3 text-gold-500" />
+                                  {app.service?.name || 'Procedimento'}
+                                </span>
+                                <span className="flex items-center gap-1">
+                                  <Clock className="w-3 h-3 text-gold-500" />
+                                  {formatTime(app.start_time)} – {formatTime(app.end_time)} ({app.duration_minutes}m)
+                                </span>
+                              </div>
+                            </div>
+                            <div className="text-left sm:text-right shrink-0">
+                              <div className="text-sm font-bold text-gold-600 dark:text-gold-400">
+                                {formatBRL(app.total_amount)}
+                              </div>
+                              {app.remaining_amount > 0 && (
+                                <div className="text-[10px] font-semibold text-amber-600">
+                                  Resta {formatBRL(app.remaining_amount)}
+                                </div>
+                              )}
+                            </div>
+                          </button>
+                        );
+                      })
+                    ) : (
+                      <button
+                        onClick={() => handleOpenNewModal(currentDate, hourLabel)}
+                        className="flex-1 rounded-xl border border-dashed border-transparent hover:border-gold-300 dark:hover:border-gold-700 text-left px-3 py-2 text-xs text-studio-muted/60 hover:text-gold-600 transition-all flex items-center gap-1.5"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Horário livre — clique para agendar às {hourLabel}</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      ) : viewMode === 'week' ? (
+        /* ==================== WEEK OPERATIONAL BOARD ==================== */
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7 gap-3">
+          {weekDays.map((day) => {
+            const dayApps = filteredAppointments.filter((a) => isSameDay(parseISO(a.start_time), day));
+            const todayFlag = isToday(day);
+            const dayRevenue = dayApps
+              .filter((a) => !['cancelled', 'no_show'].includes(a.status))
+              .reduce((acc, a) => acc + a.total_amount, 0);
 
             return (
               <div
                 key={day.toISOString()}
-                className={`flex flex-col rounded-2xl border p-3 min-h-[350px] transition-all ${
-                  isToday
-                    ? 'border-gold-400 bg-gold-50/20 dark:bg-gold-950/20 dark:border-gold-600 shadow-sm'
-                    : 'border-champagne-200 dark:border-studio-darkBorder bg-white/60 dark:bg-studio-darkCard/60'
+                className={`card flex flex-col overflow-hidden ${
+                  todayFlag ? 'ring-2 ring-gold-500/70 border-gold-400' : ''
                 }`}
               >
-                {/* Day Header */}
-                <div className="flex items-center justify-between pb-2 border-b border-champagne-200 dark:border-studio-darkBorder mb-2">
+                <div
+                  className={`px-3 py-2.5 border-b border-champagne-200 dark:border-studio-darkBorder flex items-center justify-between ${
+                    todayFlag ? 'bg-gold-500/10' : 'bg-champagne-50/70 dark:bg-studio-darkBg/60'
+                  }`}
+                >
                   <div>
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-studio-muted dark:text-champagne-400 block">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-studio-muted">
                       {format(day, 'EEE', { locale: ptBR })}
-                    </span>
-                    <span className={`text-sm font-bold ${isToday ? 'text-gold-600 dark:text-gold-400 font-serif' : 'text-studio-text dark:text-champagne-100'}`}>
-                      {format(day, 'dd/MM')}
-                    </span>
+                    </div>
+                    <div className="flex items-baseline gap-1.5">
+                      <span className={`text-lg font-serif font-bold ${todayFlag ? 'text-gold-600' : 'text-studio-text dark:text-champagne-100'}`}>
+                        {format(day, 'dd')}
+                      </span>
+                      <span className="text-[10px] text-studio-muted font-medium">
+                        {dayApps.length} atend.
+                      </span>
+                    </div>
                   </div>
                   <button
-                    onClick={() => handleOpenCreateModal(day)}
-                    className="p-1 rounded-lg text-studio-muted hover:bg-champagne-200 dark:hover:bg-studio-darkBorder hover:text-gold-600 transition-colors"
-                    title="Adicionar horário neste dia"
+                    onClick={() => handleOpenNewModal(day)}
+                    title={`Agendar em ${format(day, 'dd/MM')}`}
+                    className="p-1.5 rounded-lg bg-white dark:bg-studio-darkCard border border-champagne-200 dark:border-studio-darkBorder hover:border-gold-500 text-gold-600 transition-colors"
                   >
                     <Plus className="w-3.5 h-3.5" />
                   </button>
                 </div>
 
-                {/* Day Appointments List */}
-                <div className="space-y-2 flex-1">
-                  {dayApps.map(app => (
-                    <div
-                      key={app.id}
-                      className={`p-2.5 rounded-xl border text-xs transition-all shadow-xs group relative ${
-                        app.status === 'completed'
-                          ? 'border-emerald-200 bg-emerald-50/50 dark:border-emerald-800/40 dark:bg-emerald-950/30'
-                          : app.status === 'cancelled'
-                          ? 'border-rose-200 bg-rose-50/40 dark:border-rose-800/40 dark:bg-rose-950/30 opacity-70'
-                          : 'border-champagne-300 dark:border-studio-darkBorder bg-white dark:bg-studio-darkCard hover:border-gold-400'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between">
-                        <span className="font-bold text-gold-700 dark:text-gold-400 text-[11px]">
-                          {formatTime(app.start_time)} - {formatTime(app.end_time)}
-                        </span>
-                        <div className="flex items-center gap-1">
-                          {app.client?.whatsapp && (
-                            <a
-                              href={getWhatsAppLink(app.client.whatsapp, `Olá ${app.client.full_name}, confirmando seu horário no Camila Rodrigues Beauty Studio às ${formatTime(app.start_time)}.`)}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="text-emerald-600 hover:text-emerald-700 p-0.5 rounded hover:bg-emerald-50"
-                              title="WhatsApp"
-                            >
-                              <Send className="w-3 h-3" />
-                            </a>
-                          )}
-                          <button
-                            onClick={() => handleOpenEditModal(app)}
-                            className="text-studio-muted hover:text-gold-600 p-0.5 rounded hover:bg-champagne-100"
-                            title="Editar agendamento"
-                          >
-                            <Edit2 className="w-3 h-3" />
-                          </button>
-                          <button
-                            onClick={(e) => handleOpenDeleteDialog(app, e)}
-                            className="text-studio-muted hover:text-rose-600 p-0.5 rounded hover:bg-rose-50"
-                            title="Excluir da agenda"
-                          >
-                            <Trash2 className="w-3 h-3" />
-                          </button>
-                        </div>
-                      </div>
-
-                      <div className="font-bold text-studio-text dark:text-champagne-100 truncate mt-1">
-                        {app.client?.full_name || 'Cliente'}
-                      </div>
-                      
-                      <div className="text-[11px] text-studio-muted dark:text-champagne-400 truncate">
-                        {app.service?.name} ({app.appointment_type === 'maintenance' ? 'Manut.' : 'Aplic.'})
-                      </div>
-
-                      <div className="flex items-center justify-between mt-2 pt-1 border-t border-champagne-100 dark:border-studio-darkBorder text-[10px]">
-                        <span className="font-semibold text-studio-text dark:text-champagne-200">
-                          {formatBRL(app.total_amount)}
-                        </span>
-                        <AppointmentStatusBadge status={app.status} />
-                      </div>
-
-                      {/* Quick Status Actions */}
-                      {app.status !== 'completed' && app.status !== 'cancelled' && (
-                        <div className="mt-2 flex gap-1 pt-1">
-                          <button
-                            onClick={() => handleStatusChange(app.id, 'completed')}
-                            className="w-full py-1 rounded bg-emerald-600 text-white text-[10px] font-bold hover:bg-emerald-700 transition-colors flex items-center justify-center gap-1"
-                            title="Marcar como Concluído e faturar"
-                          >
-                            <CheckCircle2 className="w-3 h-3" /> Concluir
-                          </button>
-                          <button
-                            onClick={() => handleStatusChange(app.id, 'cancelled')}
-                            className="px-2 py-1 rounded bg-rose-100 dark:bg-rose-950 text-rose-600 text-[10px] font-bold hover:bg-rose-200 transition-colors"
-                            title="Cancelar agendamento"
-                          >
-                            Cancelar
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  ))}
-
-                  {dayApps.length === 0 && (
-                    <div className="h-full flex items-center justify-center text-center p-4 text-[11px] text-studio-muted/70">
-                      Livre
+                <div className="p-2.5 space-y-2 flex-1 min-h-[140px]">
+                  {dayApps.length > 0 ? (
+                    dayApps.map((app) => {
+                      const meta = STATUS_META[app.status] || STATUS_META.scheduled;
+                      const payMeta = PAYMENT_BADGE[app.payment_status] || PAYMENT_BADGE.pending;
+                      return (
+                        <button
+                          key={app.id}
+                          onClick={() => handleOpenDrawer(app)}
+                          className={`w-full text-left p-2.5 rounded-xl border border-champagne-200/90 dark:border-studio-darkBorder border-l-4 ${meta.border} bg-white dark:bg-[#231F1B] hover:shadow-md transition-all space-y-1.5`}
+                        >
+                          <div className="flex items-center justify-between gap-1">
+                            <span className="text-[11px] font-bold text-gold-600 dark:text-gold-400">
+                              {formatTime(app.start_time)}
+                            </span>
+                            <span className={`px-1.5 py-0.5 rounded-md text-[9px] font-bold ${payMeta.className}`}>
+                              {payMeta.label}
+                            </span>
+                          </div>
+                          <div className="font-bold text-xs text-studio-text dark:text-champagne-100 truncate">
+                            {app.client?.full_name || 'Cliente'}
+                          </div>
+                          <div className="text-[11px] text-studio-muted truncate">
+                            {app.service?.name || 'Procedimento'}
+                          </div>
+                          <div className="flex items-center justify-between pt-1 border-t border-champagne-100 dark:border-studio-darkBorder/60 text-[10px]">
+                            <span className={`px-1.5 py-0.5 rounded border font-semibold ${meta.badge}`}>
+                              {meta.label}
+                            </span>
+                            <span className="font-bold text-studio-text dark:text-champagne-200">
+                              {formatBRL(app.total_amount)}
+                            </span>
+                          </div>
+                        </button>
+                      );
+                    })
+                  ) : (
+                    <div className="h-full flex flex-col items-center justify-center py-6 text-center">
+                      <span className="text-[11px] text-studio-muted/70">Agenda livre</span>
+                      <button
+                        onClick={() => handleOpenNewModal(day)}
+                        className="mt-1.5 text-[11px] font-semibold text-gold-600 hover:underline"
+                      >
+                        + Agendar
+                      </button>
                     </div>
                   )}
                 </div>
 
+                {dayRevenue > 0 && (
+                  <div className="px-3 py-1.5 bg-champagne-50/70 dark:bg-studio-darkBg/50 border-t border-champagne-200/70 dark:border-studio-darkBorder text-[10px] font-bold text-studio-muted flex justify-between">
+                    <span>Previsto:</span>
+                    <span className="text-gold-700 dark:text-gold-400">{formatBRL(dayRevenue)}</span>
+                  </div>
+                )}
               </div>
             );
           })}
         </div>
-      )}
-
-      {/* DAY VIEW */}
-      {viewMode === 'day' && (
-        <div className="p-6 rounded-3xl bg-white dark:bg-studio-darkCard border border-champagne-300 dark:border-studio-darkBorder shadow-sm space-y-4">
-          <div className="flex items-center justify-between pb-4 border-b border-champagne-200 dark:border-studio-darkBorder">
-            <h3 className="font-serif text-lg font-bold text-studio-text dark:text-champagne-100">
-              Atendimentos do Dia — {formatDate(currentDate, "EEEE, dd 'de' MMMM 'de' yyyy")}
-            </h3>
-            <Button size="sm" onClick={() => handleOpenCreateModal(currentDate)} leftIcon={<Plus className="w-4 h-4" />}>
-              Adicionar Horário
-            </Button>
+      ) : (
+        /* ==================== MONTH CALENDAR VIEW ==================== */
+        <div className="card overflow-hidden">
+          <div className="grid grid-cols-7 bg-champagne-50 dark:bg-studio-darkBg border-b border-champagne-200 dark:border-studio-darkBorder text-center text-[11px] font-bold uppercase text-studio-muted py-2.5">
+            {['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'].map((d) => (
+              <div key={d}>{d}</div>
+            ))}
           </div>
+          <div className="grid grid-cols-7 divide-x divide-y divide-champagne-200/70 dark:divide-studio-darkBorder">
+            {monthDays.map((day) => {
+              const dayApps = filteredAppointments.filter((a) => isSameDay(parseISO(a.start_time), day));
+              const isCurrentMonth = day.getMonth() === currentDate.getMonth();
+              const todayFlag = isToday(day);
 
-          {populatedAppointments
-            .filter(a => isSameDay(parseISO(a.start_time), currentDate))
-            .sort((a, b) => new Date(a.start_time).getTime() - new Date(b.start_time).getTime())
-            .map(app => (
-              <div
-                key={app.id}
-                className="p-4 rounded-2xl border border-champagne-200 dark:border-studio-darkBorder bg-champagne-50/40 dark:bg-studio-darkCard flex flex-col sm:flex-row sm:items-center justify-between gap-4"
-              >
-                <div className="flex items-start sm:items-center gap-4">
-                  <div className="px-3.5 py-2 rounded-xl bg-gold-500 text-white font-serif font-bold text-sm">
-                    {formatTime(app.start_time)}
-                  </div>
-                  <div>
-                    <div className="text-base font-bold text-studio-text dark:text-champagne-100">
-                      {app.client?.full_name || 'Cliente'}
-                    </div>
-                    <div className="text-xs text-studio-muted dark:text-champagne-400">
-                      {app.service?.name} ({app.appointment_type === 'maintenance' ? 'Manutenção' : 'Aplicação'}) • {app.duration_minutes} min • {formatBRL(app.total_amount)}
-                      {app.deposit_amount > 0 && ` (Sinal: ${formatBRL(app.deposit_amount)})`}
-                    </div>
-                    {app.notes && (
-                      <div className="text-xs text-studio-text/70 italic mt-1">Obs: {app.notes}</div>
-                    )}
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <AppointmentStatusBadge status={app.status} />
-                  {app.client?.whatsapp && (
-                    <a
-                      href={getWhatsAppLink(app.client.whatsapp)}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="p-2 rounded-xl border border-champagne-300 dark:border-studio-darkBorder hover:bg-emerald-50 text-emerald-600 transition-colors"
-                      title="Enviar WhatsApp"
-                    >
-                      <Send className="w-4 h-4" />
-                    </a>
-                  )}
-                  <Button variant="outline" size="sm" onClick={() => handleOpenEditModal(app)} leftIcon={<Edit2 className="w-3.5 h-3.5" />}>
-                    Editar
-                  </Button>
-                  <Button variant="danger" size="sm" onClick={(e) => handleOpenDeleteDialog(app, e)} leftIcon={<Trash2 className="w-3.5 h-3.5" />}>
-                    Excluir
-                  </Button>
-                  {app.status !== 'completed' && app.status !== 'cancelled' && (
-                    <Button variant="primary" size="sm" onClick={() => handleStatusChange(app.id, 'completed')} leftIcon={<CheckCircle2 className="w-3.5 h-3.5" />}>
-                      Concluir
-                    </Button>
-                  )}
-                </div>
-              </div>
-            ))}
-
-          {populatedAppointments.filter(a => isSameDay(parseISO(a.start_time), currentDate)).length === 0 && (
-            <div className="p-8 text-center text-xs text-studio-muted">
-              Nenhum agendamento marcado para esta data.
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* MONTH VIEW */}
-      {viewMode === 'month' && (
-        <div className="p-6 rounded-3xl bg-white dark:bg-studio-darkCard border border-champagne-300 dark:border-studio-darkBorder shadow-sm">
-          <div className="grid grid-cols-7 gap-2">
-            {['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'].map(d => (
-              <div key={d} className="text-center font-bold text-xs text-studio-muted uppercase py-2">
-                {d}
-              </div>
-            ))}
-            {eachDayOfInterval({
-              start: startOfWeek(startOfMonth(currentDate), { weekStartsOn: 1 }),
-              end: endOfWeek(endOfMonth(currentDate), { weekStartsOn: 1 }),
-            }).map(day => {
-              const dayApps = populatedAppointments.filter(a => isSameDay(parseISO(a.start_time), day));
-              const isToday = isSameDay(day, new Date());
               return (
                 <div
                   key={day.toISOString()}
-                  onClick={() => {
-                    setCurrentDate(day);
-                    setViewMode('day');
-                  }}
-                  className={`min-h-[70px] p-2 rounded-xl border text-xs cursor-pointer hover:border-gold-400 transition-colors ${
-                    isToday
-                      ? 'border-gold-500 bg-gold-50/30 dark:bg-gold-950/30'
-                      : 'border-champagne-200 dark:border-studio-darkBorder bg-champagne-50/20'
-                  }`}
+                  className={`min-h-[100px] p-2 flex flex-col gap-1 ${
+                    !isCurrentMonth ? 'bg-champagne-50/40 dark:bg-studio-darkBg/40 opacity-50' : ''
+                  } ${todayFlag ? 'bg-gold-50/50 dark:bg-gold-950/20' : ''}`}
                 >
-                  <div className="font-bold text-studio-text dark:text-champagne-100">{format(day, 'd')}</div>
-                  {dayApps.length > 0 && (
-                    <div className="mt-1">
-                      <span className="px-1.5 py-0.5 rounded-full bg-gold-500 text-white font-bold text-[10px]">
-                        {dayApps.length} {dayApps.length === 1 ? 'atend.' : 'atends.'}
-                      </span>
-                    </div>
-                  )}
+                  <div className="flex items-center justify-between">
+                    <button
+                      onClick={() => {
+                        setCurrentDate(day);
+                        setViewMode('day');
+                      }}
+                      className={`text-xs font-bold w-6 h-6 rounded-full flex items-center justify-center ${
+                        todayFlag ? 'bg-gold-500 text-white' : 'text-studio-text dark:text-champagne-100 hover:bg-champagne-200'
+                      }`}
+                    >
+                      {format(day, 'd')}
+                    </button>
+                    <button
+                      onClick={() => handleOpenNewModal(day)}
+                      className="text-studio-muted hover:text-gold-600 p-0.5"
+                      title="Novo agendamento"
+                    >
+                      <Plus className="w-3 h-3" />
+                    </button>
+                  </div>
+
+                  <div className="space-y-1 overflow-y-auto max-h-24">
+                    {dayApps.slice(0, 3).map((app) => (
+                      <button
+                        key={app.id}
+                        onClick={() => handleOpenDrawer(app)}
+                        className="w-full text-left px-1.5 py-1 rounded-md text-[10px] font-semibold bg-gold-500/10 hover:bg-gold-500/20 text-studio-text dark:text-champagne-100 truncate"
+                      >
+                        {formatTime(app.start_time)} {app.client?.full_name}
+                      </button>
+                    ))}
+                    {dayApps.length > 3 && (
+                      <button
+                        onClick={() => {
+                          setCurrentDate(day);
+                          setViewMode('day');
+                        }}
+                        className="text-[10px] font-bold text-gold-600 pl-1"
+                      >
+                        +{dayApps.length - 3} mais
+                      </button>
+                    )}
+                  </div>
                 </div>
               );
             })}
@@ -650,213 +783,325 @@ export const Agenda: React.FC = () => {
         </div>
       )}
 
-      {/* MODAL NOVO / EDITAR AGENDAMENTO */}
-      <Modal
-        isOpen={isModalOpen}
-        onClose={() => setIsModalOpen(false)}
-        title={editingAppointment ? 'Editar Agendamento' : 'Novo Agendamento na Agenda'}
-        subtitle="Preencha os dados do procedimento e confira o horário disponível"
-        maxWidth="lg"
-      >
-        <form onSubmit={handleSubmit} className="space-y-4">
-          
-          {/* Conflito Warning Banner */}
-          {conflictWarning && (
-            <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 flex items-start gap-2.5 text-xs text-amber-800 dark:text-amber-300 animate-fadeIn">
-              <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+      {/* ==================== APPOINTMENT DETAIL SLIDE-OVER DRAWER ==================== */}
+      {selectedApp && (
+        <div className="fixed inset-0 z-50 flex justify-end" role="dialog" aria-modal="true">
+          <div className="fixed inset-0 bg-black/50 backdrop-blur-xs" onClick={() => setSelectedApp(null)} />
+          <div className="relative z-10 w-full max-w-md bg-white dark:bg-studio-darkCard h-full shadow-2xl border-l border-champagne-300 dark:border-studio-darkBorder flex flex-col overflow-hidden">
+            {/* Drawer Header */}
+            <div className="p-5 border-b border-champagne-200 dark:border-studio-darkBorder flex items-start justify-between bg-champagne-50/60 dark:bg-studio-darkBg">
               <div>
-                <span className="font-bold">Atenção ao Conflito: </span>
-                {conflictWarning}
+                <div className="flex items-center gap-2">
+                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${(STATUS_META[selectedApp.status] || STATUS_META.scheduled).badge}`}>
+                    {(STATUS_META[selectedApp.status] || STATUS_META.scheduled).label}
+                  </span>
+                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${(PAYMENT_BADGE[selectedApp.payment_status] || PAYMENT_BADGE.pending).className}`}>
+                    {(PAYMENT_BADGE[selectedApp.payment_status] || PAYMENT_BADGE.pending).label}
+                  </span>
+                </div>
+                <h3 className="text-xl font-serif font-bold text-studio-text dark:text-champagne-100 mt-2">
+                  {selectedApp.client?.full_name || 'Cliente'}
+                </h3>
+                <p className="text-xs text-studio-muted">
+                  {selectedApp.service?.name || 'Procedimento'} • {format(parseISO(selectedApp.start_time), "dd/MM/yyyy 'às' HH:mm")}
+                </p>
               </div>
-            </div>
-          )}
-
-          {/* Seleção ou Criação de Cliente */}
-          <div>
-            <div className="flex items-center justify-between mb-1.5">
-              <label className="text-xs font-semibold uppercase tracking-wider text-studio-muted dark:text-champagne-300">
-                Cliente *
-              </label>
               <button
-                type="button"
-                onClick={() => setIsCreatingClientInline(!isCreatingClientInline)}
-                className="text-xs font-semibold text-gold-600 hover:text-gold-700 dark:text-gold-400 hover:underline"
+                onClick={() => setSelectedApp(null)}
+                className="p-1.5 rounded-lg text-studio-muted hover:bg-champagne-200 dark:hover:bg-studio-darkBorder"
               >
-                {isCreatingClientInline ? '← Selecionar cliente cadastrada' : '+ Nova cliente rápida'}
+                <X className="w-5 h-5" />
               </button>
             </div>
 
-            {isCreatingClientInline ? (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 rounded-xl bg-champagne-100/50 dark:bg-studio-darkBorder/40 border border-champagne-300 dark:border-studio-darkBorder">
-                <Input
-                  label="Nome Completo"
-                  required
-                  placeholder="Nome da cliente"
-                  value={newClientName}
-                  onChange={e => setNewClientName(e.target.value)}
-                />
-                <Input
-                  label="WhatsApp"
-                  required
-                  placeholder="11999998888"
-                  value={newClientPhone}
-                  onChange={e => setNewClientPhone(e.target.value)}
-                />
+            {/* Drawer Body */}
+            <div className="flex-1 overflow-y-auto p-5 space-y-5">
+              {/* Contact & Notes */}
+              <div className="space-y-2 text-xs">
+                {selectedApp.client?.whatsapp && (
+                  <a
+                    href={`https://wa.me/55${selectedApp.client.whatsapp.replace(/\D/g, '')}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300 font-semibold border border-emerald-200 dark:border-emerald-800/40"
+                  >
+                    <Phone className="w-3.5 h-3.5" />
+                    WhatsApp: {selectedApp.client.whatsapp}
+                  </a>
+                )}
+                {selectedApp.notes && (
+                  <div className="p-3 rounded-xl bg-champagne-50 dark:bg-studio-darkBg text-studio-muted">
+                    <strong className="text-studio-text dark:text-champagne-100 block mb-0.5">Observações:</strong>
+                    {selectedApp.notes}
+                  </div>
+                )}
               </div>
-            ) : (
-              <Select
-                options={clients.length > 0 
-                  ? clients.map(c => ({ value: c.id, label: `${c.full_name} (${c.whatsapp})` }))
-                  : [{ value: '', label: 'Nenhuma cliente cadastrada — use "+ Nova cliente rápida"' }]
-                }
-                value={selectedClientId}
-                onChange={e => setSelectedClientId(e.target.value)}
+
+              {/* Status Transitions */}
+              <div className="space-y-2">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-studio-muted">
+                  Fluxo do Atendimento (Independente do Financeiro)
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    onClick={() => handleUpdateStatus(selectedApp, 'confirmed')}
+                    className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border border-emerald-200 bg-emerald-50/70 text-emerald-700 hover:bg-emerald-100 transition-colors"
+                  >
+                    <UserCheck className="w-3.5 h-3.5" /> Confirmar
+                  </button>
+                  <button
+                    onClick={() => handleUpdateStatus(selectedApp, 'in_progress')}
+                    className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border border-amber-200 bg-amber-50/70 text-amber-700 hover:bg-amber-100 transition-colors"
+                  >
+                    <PlayCircle className="w-3.5 h-3.5" /> Iniciar
+                  </button>
+                  <button
+                    onClick={() => handleUpdateStatus(selectedApp, 'completed')}
+                    className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border border-gold-300 bg-gold-50 text-gold-700 hover:bg-gold-100 transition-colors"
+                  >
+                    <CheckCircle2 className="w-3.5 h-3.5" /> Concluir
+                  </button>
+                  <button
+                    onClick={() => handleUpdateStatus(selectedApp, 'no_show')}
+                    className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border border-zinc-200 bg-zinc-50 text-zinc-700 hover:bg-zinc-100 transition-colors"
+                  >
+                    <AlertTriangle className="w-3.5 h-3.5" /> Falta (No-Show)
+                  </button>
+                  <button
+                    onClick={() => handleUpdateStatus(selectedApp, 'cancelled')}
+                    className="col-span-2 flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border border-rose-200 bg-rose-50/70 text-rose-700 hover:bg-rose-100 transition-colors"
+                  >
+                    <XCircle className="w-3.5 h-3.5" /> Cancelar Atendimento
+                  </button>
+                </div>
+              </div>
+
+              {/* Financial Panel */}
+              <div className="p-4 rounded-2xl border border-champagne-300 dark:border-studio-darkBorder bg-champagne-50/50 dark:bg-studio-darkBg space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold uppercase tracking-wider text-gold-700 dark:text-gold-400 flex items-center gap-1.5">
+                    <DollarSign className="w-4 h-4" /> Financeiro do Atendimento
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-3 gap-2 text-center text-xs">
+                  <div className="p-2 rounded-xl bg-white dark:bg-studio-darkCard">
+                    <span className="text-[10px] text-studio-muted block">Total</span>
+                    <strong>{formatBRL(selectedApp.total_amount)}</strong>
+                  </div>
+                  <div className="p-2 rounded-xl bg-white dark:bg-studio-darkCard">
+                    <span className="text-[10px] text-studio-muted block">Recebido</span>
+                    <strong className="text-emerald-600">
+                      {formatBRL(Math.max(0, selectedApp.total_amount - selectedApp.remaining_amount))}
+                    </strong>
+                  </div>
+                  <div className="p-2 rounded-xl bg-white dark:bg-studio-darkCard">
+                    <span className="text-[10px] text-studio-muted block">Restante</span>
+                    <strong className="text-amber-600">{formatBRL(selectedApp.remaining_amount)}</strong>
+                  </div>
+                </div>
+
+                {selectedApp.remaining_amount > 0 && !['cancelled', 'no_show'].includes(selectedApp.status) && (
+                  <form onSubmit={handleRecordPayment} className="space-y-2.5 pt-2 border-t border-champagne-200 dark:border-studio-darkBorder">
+                    <div className="text-xs font-bold text-studio-text dark:text-champagne-100 flex items-center gap-1.5">
+                      <CreditCard className="w-3.5 h-3.5 text-gold-500" /> Registrar Recebimento
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0.01"
+                        max={selectedApp.remaining_amount}
+                        value={payAmount}
+                        onChange={(e) => setPayAmount(e.target.value)}
+                        placeholder="Valor (R$)"
+                        className="input-field text-xs"
+                        required
+                      />
+                      <select
+                        value={payMethodId}
+                        onChange={(e) => setPayMethodId(e.target.value)}
+                        className="input-field text-xs"
+                      >
+                        <option value="">Forma de Pgto...</option>
+                        {paymentMethods.map((pm) => (
+                          <option key={pm.id} value={pm.id}>
+                            {pm.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <input
+                      type="text"
+                      value={payNotes}
+                      onChange={(e) => setPayNotes(e.target.value)}
+                      placeholder="Observação do pagamento (opcional)"
+                      className="input-field text-xs"
+                    />
+                    <button
+                      type="submit"
+                      disabled={isProcessingPayment}
+                      className="btn-primary w-full text-xs py-2"
+                    >
+                      {isProcessingPayment ? 'Registrando...' : 'Confirmar Pagamento'}
+                    </button>
+                  </form>
+                )}
+
+                {selectedApp.total_amount - selectedApp.remaining_amount > 0 && selectedApp.payment_status !== 'refunded' && (
+                  <button
+                    onClick={() => handleRefund(selectedApp)}
+                    className="w-full flex items-center justify-center gap-1.5 py-2 rounded-xl text-xs font-semibold text-rose-600 border border-rose-200 hover:bg-rose-50 transition-colors"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" /> Estornar Pagamento Recebido
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Drawer Footer */}
+            <div className="p-4 border-t border-champagne-200 dark:border-studio-darkBorder flex items-center justify-between gap-2 bg-champagne-50/50 dark:bg-studio-darkBg">
+              <button
+                onClick={() => handleDelete(selectedApp)}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold text-rose-600 hover:bg-rose-50 transition-colors"
+              >
+                <Trash2 className="w-3.5 h-3.5" /> Excluir
+              </button>
+              <Button variant="outline" size="sm" leftIcon={<Edit2 className="w-3.5 h-3.5" />} onClick={() => handleOpenEditModal(selectedApp)}>
+                Editar / Reagendar
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ==================== MODAL CREATE / EDIT APPOINTMENT ==================== */}
+      <Modal
+        isOpen={isModalOpen}
+        onClose={() => setIsModalOpen(false)}
+        title={editingApp ? 'Editar / Reagendar Atendimento' : 'Novo Agendamento'}
+        subtitle="Validação em tempo real contra conflitos de horário"
+      >
+        <form onSubmit={handleSubmit} className="space-y-4">
+          {conflictWarning && (
+            <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-300 dark:border-rose-800 text-xs font-semibold text-rose-700 dark:text-rose-300 flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 shrink-0" />
+              <span>{conflictWarning}</span>
+            </div>
+          )}
+
+          <div>
+            <label className="block text-xs font-semibold mb-1">Cliente *</label>
+            <select value={clientId} onChange={(e) => setClientId(e.target.value)} required className="input-field">
+              <option value="">Selecione a cliente...</option>
+              {clients.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.full_name} ({c.whatsapp || c.phone})
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold mb-1">Procedimento *</label>
+              <select
+                value={serviceId}
+                onChange={(e) => handleServiceChange(e.target.value)}
+                required
+                className="input-field"
+              >
+                <option value="">Selecione...</option>
+                {services
+                  .filter((s) => s.is_active)
+                  .map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name} ({formatBRL(s.price)})
+                    </option>
+                  ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold mb-1">Tipo</label>
+              <select
+                value={appointmentType}
+                onChange={(e) => {
+                  const t = e.target.value as AppointmentType;
+                  setAppointmentType(t);
+                  handleServiceChange(serviceId, t);
+                }}
+                className="input-field"
+              >
+                <option value="application">Aplicação</option>
+                <option value="maintenance">Manutenção</option>
+              </select>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <Input label="Data *" type="date" required value={dateStr} onChange={(e) => setDateStr(e.target.value)} />
+            <Input label="Horário *" type="time" required value={timeStr} onChange={(e) => setTimeStr(e.target.value)} />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <Input
+              label="Valor Total (R$)"
+              type="number"
+              step="0.01"
+              min="0"
+              value={totalAmount}
+              onChange={(e) => setTotalAmount(e.target.value)}
+            />
+            {!editingApp && (
+              <Input
+                label="Sinal Pago (R$)"
+                type="number"
+                step="0.01"
+                min="0"
+                value={depositAmount}
+                onChange={(e) => setDepositAmount(e.target.value)}
               />
             )}
-          </div>
-
-          {/* Procedimento & Tipo */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <Select
-              label="Procedimento *"
-              options={services.map(s => ({ value: s.id, label: `${s.name} (R$ ${s.price.toFixed(2)})` }))}
-              value={selectedServiceId}
-              onChange={e => handleServiceChange(e.target.value)}
-            />
-
-            <Select
-              label="Tipo de Atendimento *"
-              options={[
-                { value: 'application', label: 'Nova Aplicação' },
-                { value: 'maintenance', label: 'Manutenção' },
-              ]}
-              value={appointmentType}
-              onChange={e => handleTypeChange(e.target.value as AppointmentType)}
-            />
-          </div>
-
-          {/* Data, Horário e Duração */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <Input
-              label="Data *"
-              type="date"
-              required
-              value={appointmentDate}
-              onChange={e => setAppointmentDate(e.target.value)}
-            />
-            <Input
-              label="Horário Inicial *"
-              type="time"
-              required
-              value={appointmentTime}
-              onChange={e => setAppointmentTime(e.target.value)}
-            />
-            <Input
-              label="Duração (minutos) *"
-              type="number"
-              min="15"
-              step="15"
-              required
-              value={durationMinutes}
-              onChange={e => setDurationMinutes(parseInt(e.target.value, 10) || 60)}
-            />
-          </div>
-
-          {/* Valores: Total e Sinal */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <CurrencyInput
-              label="Valor Total (R$) *"
-              value={totalAmount}
-              onChange={setTotalAmount}
-            />
-            <CurrencyInput
-              label="Sinal Pago (R$)"
-              value={depositAmount}
-              onChange={setDepositAmount}
-              helperText={depositAmount > 0 ? `Restante: ${formatBRL(calculateRemainingAmount(totalAmount, depositAmount))}` : undefined}
-            />
-            <Select
-              label="Forma de Pagamento"
-              options={paymentMethods.map(p => ({ value: p.id, label: p.name }))}
-              value={paymentMethodId}
-              onChange={e => setPaymentMethodId(e.target.value)}
-            />
-          </div>
-
-          {/* Observações */}
-          <Input
-            label="Observações / Anotações"
-            placeholder="Ex: Cliente prefere mapping Fox Eyes, olhos sensíveis..."
-            value={notes}
-            onChange={e => setNotes(e.target.value)}
-          />
-
-          <div className="flex items-center justify-between pt-3 border-t border-champagne-200 dark:border-studio-darkBorder">
             <div>
-              {editingAppointment && (
-                <Button
-                  variant="danger"
-                  type="button"
-                  size="sm"
-                  onClick={() => handleOpenDeleteDialog(editingAppointment)}
-                  leftIcon={<Trash2 className="w-4 h-4" />}
-                >
-                  Excluir da Agenda
-                </Button>
-              )}
+              <label className="block text-xs font-semibold mb-1">Forma de Pgto</label>
+              <select
+                value={bookingPaymentMethodId}
+                onChange={(e) => setBookingPaymentMethodId(e.target.value)}
+                className="input-field"
+              >
+                <option value="">Opcional...</option>
+                {paymentMethods.map((pm) => (
+                  <option key={pm.id} value={pm.id}>
+                    {pm.name}
+                  </option>
+                ))}
+              </select>
             </div>
+          </div>
 
-            <div className="flex items-center gap-2">
-              <Button variant="outline" type="button" onClick={() => setIsModalOpen(false)}>
-                Cancelar
-              </Button>
-              <Button variant="primary" type="submit" isLoading={isSubmitting}>
-                {editingAppointment ? 'Salvar Alterações' : 'Confirmar Agendamento'}
-              </Button>
-            </div>
+          <div>
+            <label className="block text-xs font-semibold mb-1">Observações</label>
+            <textarea
+              rows={2}
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              placeholder="Preferências de curvatura, lembretes..."
+              className="input-field resize-none"
+            />
+          </div>
+
+          <div className="flex justify-end gap-2 pt-3 border-t border-champagne-200 dark:border-studio-darkBorder">
+            <Button variant="outline" size="sm" type="button" onClick={() => setIsModalOpen(false)}>
+              Cancelar
+            </Button>
+            <Button variant="primary" size="sm" type="submit" isLoading={isSaving} disabled={Boolean(conflictWarning)}>
+              {editingApp ? 'Salvar Alterações' : 'Confirmar Agendamento'}
+            </Button>
           </div>
         </form>
       </Modal>
-
-      {/* MODAL DE CANCELAMENTO COM MOTIVO */}
-      <Modal
-        isOpen={isCancelModalOpen}
-        onClose={() => setIsCancelModalOpen(false)}
-        title="Cancelar Atendimento"
-        subtitle="Informe o motivo do cancelamento para registro no histórico da cliente"
-        maxWidth="sm"
-      >
-        <div className="space-y-4">
-          <Input
-            label="Motivo do Cancelamento"
-            placeholder="Ex: Imprevisto pessoal da cliente, reagendado..."
-            value={cancelReason}
-            onChange={e => setCancelReason(e.target.value)}
-          />
-          <div className="flex justify-end gap-2 pt-2">
-            <Button variant="outline" size="sm" onClick={() => setIsCancelModalOpen(false)}>
-              Voltar
-            </Button>
-            <Button variant="danger" size="sm" onClick={handleConfirmCancel}>
-              Confirmar Cancelamento
-            </Button>
-          </div>
-        </div>
-      </Modal>
-
-      {/* DIÁLOGO DE CONFIRMAÇÃO DE EXCLUSÃO DEFINITIVA */}
-      <ConfirmDialog
-        isOpen={isDeleteDialogOpen}
-        onClose={() => setIsDeleteDialogOpen(false)}
-        onConfirm={handleConfirmDelete}
-        isLoading={isDeleting}
-        title="Excluir Agendamento da Agenda"
-        description={`Tem certeza que deseja excluir permanentemente o agendamento de "${deletingAppointment?.client?.full_name || 'Cliente'}"? Essa ação removerá o horário da sua agenda.`}
-        confirmText="Excluir Permanentemente"
-        cancelText="Cancelar"
-        variant="danger"
-      />
-
     </div>
   );
 };
+
+export default Agenda;

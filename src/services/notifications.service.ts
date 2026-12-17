@@ -1,71 +1,65 @@
 // ========================================================================
 // SISTEMA DE GESTÃO — CAMILA RODRIGUES BEAUTY STUDIO
-// Service: Notifications Service
+// Service: Notifications Service (100% PostgreSQL REST API)
 // ========================================================================
 
-import { AppNotification, NotificationType } from '../types';
-import { supabase, isSupabaseConfigured } from '../lib/supabaseClient';
-import { storage } from '../lib/storageAdapter';
+import { AppNotification, SystemAlert } from '../types';
+import { apiClient } from '../lib/apiClient';
+
+interface RawNotification {
+  id: string;
+  organization_id: string;
+  title: string;
+  message: string;
+  type: string;
+  is_read: boolean;
+  action_url?: string | null;
+  created_at: string;
+}
+
+interface NotificationsPayload {
+  notifications: RawNotification[];
+  systemAlerts: Array<{
+    id: string;
+    title: string;
+    message: string;
+    severity: 'info' | 'warning' | 'error';
+    link?: string;
+  }>;
+}
 
 export const notificationsService = {
-  async getAll(): Promise<AppNotification[]> {
-    if (isSupabaseConfigured() && supabase) {
-      const { data, error } = await supabase
-        .from('notifications')
-        .select('*')
-        .order('created_at', { ascending: false });
-      if (error) throw new Error(error.message);
-      return data || [];
-    }
+  async getFeed(): Promise<{ notifications: AppNotification[]; systemAlerts: SystemAlert[] }> {
+    const data = await apiClient.get<NotificationsPayload>('/notifications');
 
-    const notifs = storage.getNotifications();
-    return notifs.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
-  },
+    const notifications: AppNotification[] = (data.notifications || []).map((n) => ({
+      id: n.id,
+      user_id: n.organization_id,
+      title: n.title,
+      message: n.message,
+      type: n.type?.toLowerCase() === 'alert' ? 'warning' : 'info',
+      is_read: n.is_read,
+      link: n.action_url || undefined,
+      created_at: n.created_at,
+    }));
 
-  async create(title: string, message: string, type: NotificationType = 'info', link?: string): Promise<AppNotification> {
-    const profile = storage.getProfile();
-    const newNotif: AppNotification = {
-      id: 'notif_' + Date.now(),
-      user_id: profile?.id || 'usr_camila_01',
-      title,
-      message,
-      type,
-      is_read: false,
-      link,
-      created_at: new Date().toISOString(),
-    };
+    const systemAlerts: SystemAlert[] = (data.systemAlerts || []).map((a) => ({
+      id: a.id,
+      title: a.title,
+      description: a.message,
+      type: a.severity === 'error' ? 'urgent' : a.severity === 'warning' ? 'warning' : 'info',
+      timestamp: new Date().toISOString(),
+      link: a.link,
+    }));
 
-    if (isSupabaseConfigured() && supabase) {
-      const { data, error } = await supabase
-        .from('notifications')
-        .insert([newNotif])
-        .select()
-        .single();
-      if (!error && data) return data;
-    }
-
-    const current = storage.getNotifications();
-    storage.setNotifications([newNotif, ...current]);
-    return newNotif;
+    return { notifications, systemAlerts };
   },
 
   async markAsRead(id: string): Promise<void> {
-    if (isSupabaseConfigured() && supabase) {
-      await supabase.from('notifications').update({ is_read: true }).eq('id', id);
-      return;
-    }
-
-    const notifs = storage.getNotifications().map(n => n.id === id ? { ...n, is_read: true } : n);
-    storage.setNotifications(notifs);
+    await apiClient.put(`/notifications/${id}/read`, {});
   },
 
   async markAllAsRead(): Promise<void> {
-    if (isSupabaseConfigured() && supabase) {
-      await supabase.from('notifications').update({ is_read: true }).eq('is_read', false);
-      return;
-    }
-
-    const notifs = storage.getNotifications().map(n => ({ ...n, is_read: true }));
-    storage.setNotifications(notifs);
+    await apiClient.put('/notifications/read-all', {});
   },
 };

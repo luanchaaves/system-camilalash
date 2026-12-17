@@ -1,40 +1,104 @@
-name: Beauty Studio OS 2.0 — CI / Quality Gates
+# ========================================================================
+# BEAUTY STUDIO OS 2.0 — ENTERPRISE CI QUALITY GATE
+# Real PostgreSQL 16 + Redis 7, Prisma Migrations, Backend Boot, Integration & Build
+# ========================================================================
+
+name: Beauty Studio OS CI
 
 on:
   push:
-    branches: [ main, feature/beauty-studio-v2, develop ]
+    branches: [ main, feature/beauty-studio-v2 ]
   pull_request:
-    branches: [ main ]
+    branches: [ main, feature/beauty-studio-v2 ]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
 
 jobs:
-  audit-and-test:
+  quality-gate:
+    name: Typecheck, Unit, Real DB Integration & Docker Build
     runs-on: ubuntu-latest
-    name: Lint, Typecheck, Test & Build
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: camilalash_ci
+          POSTGRES_USER: camilalash_ci
+          POSTGRES_PASSWORD: camilalash_ci_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U camilalash_ci -d camilalash_ci"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+
+    env:
+      NODE_ENV: test
+      PORT: 8189
+      TZ: America/Sao_Paulo
+      DATABASE_URL: postgresql://camilalash_ci:camilalash_ci_password@localhost:5432/camilalash_ci?schema=public
+      REDIS_URL: redis://localhost:6379
+      JWT_SECRET: ci_super_secure_jwt_secret_key_for_automated_testing_min_32_chars_2026
+      JWT_REFRESH_SECRET: ci_super_secure_refresh_secret_key_for_automated_testing_min_32_2026
 
     steps:
-      - name: Checkout Code
+      - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js 20 LTS
+      - name: Setup Node.js 22 LTS
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: '22'
           cache: 'npm'
 
-      - name: Install Dependencies
+      - name: Install dependencies (reproducible)
         run: npm ci
 
-      - name: Generate Prisma Client
-        run: npx prisma generate
+      - name: Prisma Validate & Generate
+        run: |
+          npx prisma validate
+          npx prisma generate
 
-      - name: Run TypeScript Typecheck
+      - name: TypeScript Typecheck
         run: npm run typecheck
 
-      - name: Run Automated Tests
+      - name: Unit Tests (Vitest)
         run: npm test
 
-      - name: Build Frontend SPA
+      - name: Production Frontend Build (Vite)
         run: npm run build
 
-      - name: Security Audit (SAST & SCA)
-        run: npm audit --audit-level=high || true
+      - name: Apply Prisma Migrations & Idempotent Seed on Real PostgreSQL
+        run: |
+          npx prisma migrate deploy
+          npm run db:seed
+          npm run db:seed
+
+      - name: Real Backend Boot, Healthcheck, Security, Concurrency & Finance Integration Suite
+        run: npm run test:integration
+
+      - name: Dependency Security Audit (Production Runtime Dependencies)
+        run: npm audit --omit=dev --audit-level=critical
+
+      - name: Docker Production Image Build Validation
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: false
+          tags: camilalash/beauty-studio-os:ci-${{ github.sha }}

@@ -15,12 +15,13 @@ import { Toaster } from 'sonner';
 export const Layout: React.FC = () => {
   const { isAuthenticated, isLoading } = useAuth();
   const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
-        setIsSearchOpen(prev => !prev);
+        setIsSearchOpen((prev) => !prev);
       }
     };
     window.addEventListener('keydown', handleKeyDown);
@@ -60,14 +61,17 @@ export const Layout: React.FC = () => {
       />
 
       <div className="flex flex-1 min-h-screen">
-        {/* Desktop Sidebar */}
-        <Sidebar />
+        {/* Desktop Sidebar + Mobile Drawer */}
+        <Sidebar isMobileOpen={isMobileSidebarOpen} onCloseMobile={() => setIsMobileSidebarOpen(false)} />
 
         {/* Main Content Area */}
         <div className="flex-1 flex flex-col min-w-0 pb-16 lg:pb-0">
-          <Header onOpenSearch={() => setIsSearchOpen(true)} />
+          <Header
+            onOpenSearch={() => setIsSearchOpen(true)}
+            onToggleSidebar={() => setIsMobileSidebarOpen(true)}
+          />
 
-          <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto animate-fadeIn">
+          <main className="flex-1 p-4 sm:p-6 lg:p-7 max-w-[1600px] w-full mx-auto animate-fadeIn">
             <Outlet />
           </main>
         </div>

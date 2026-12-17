@@ -5,10 +5,12 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import prisma from '../lib/prisma.js';
-import { authenticate, logAudit } from '../middleware/auth.js';
+import { authenticate, authorize, logAudit } from '../middleware/auth.js';
 
 const router = Router();
 router.use(authenticate);
+
+const VALID_CLIENT_STATUSES = new Set(['ACTIVE', 'INACTIVE', 'VIP', 'BLOCKED']);
 
 const clientSchema = z.object({
   full_name: z.string().min(2, 'Nome deve ter no mínimo 2 caracteres'),
@@ -30,7 +32,7 @@ router.get('/', async (req, res) => {
 
     const where = {
       organization_id: orgId,
-      ...(status ? { status } : {}),
+      ...(status && VALID_CLIENT_STATUSES.has(String(status)) ? { status: String(status) } : {}),
       ...(search
         ? {
             OR: [
@@ -203,8 +205,8 @@ router.put('/:id', async (req, res) => {
   }
 });
 
-// DELETE /api/clients/:id - Safe Inactivate or Delete
-router.delete('/:id', async (req, res) => {
+// DELETE /api/clients/:id - Safe Inactivate or Delete (RBAC)
+router.delete('/:id', authorize('OWNER', 'ADMIN', 'MANAGER'), async (req, res) => {
   try {
     const { id } = req.params;
     const orgId = req.user.organizationId;

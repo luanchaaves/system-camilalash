@@ -1,32 +1,53 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # ========================================================================
-# BEAUTY STUDIO OS 2.0 — SCRIPT DE RESTAURAÇÃO DE DISASTRE RECOVERY
+# BEAUTY STUDIO OS 2.0 — SCRIPT DE RESTAURAÇÃO DE DISASTER RECOVERY
+# Suporte a verificação SHA-256, gzip -t, ON_ERROR_STOP=1 e modo --yes
 # ========================================================================
 
-set -e
+set -euo pipefail
 
-if [ -z "$1" ]; then
-    echo "Uso: $0 /caminho/do/backup.sql.gz [NOME_DO_BANCO]"
-    echo "Exemplo: $0 /var/backups/camilalash/camilalash_backup_20260312.sql.gz camilalash_prod"
+FORCE=false
+ARGS=()
+for arg in "$@"; do
+    if [ "$arg" = "--yes" ] || [ "$arg" = "-y" ]; then
+        FORCE=true
+    else
+        ARGS+=("$arg")
+    fi
+done
+
+if [ "${#ARGS[@]}" -lt 1 ]; then
+    echo "Uso: $0 /caminho/do/backup.sql.gz [NOME_DO_BANCO] [--yes]"
     exit 1
 fi
 
-BACKUP_FILE="$1"
-TARGET_DB="${2:-camilalash_prod}"
+BACKUP_FILE="${ARGS[0]}"
+TARGET_DB="${ARGS[1]:-${POSTGRES_DB:-camilalash_prod}}"
+CONTAINER="${POSTGRES_CONTAINER:-camilalash_postgres_prod}"
+DB_USER="${POSTGRES_USER:-camilalash_admin}"
 
 if [ ! -f "$BACKUP_FILE" ]; then
     echo "[ERRO] Arquivo de backup não encontrado: $BACKUP_FILE"
     exit 1
 fi
 
-echo "[ATENÇÃO] Você está prestes a restaurar o banco '$TARGET_DB' a partir de '$BACKUP_FILE'."
-read -p "Deseja continuar? (s/N): " confirm
-if [ "$confirm" != "s" ] && [ "$confirm" != "S" ]; then
-    echo "Operação cancelada pelo usuário."
-    exit 0
+# 1. Verificação de integridade antes da restauração
+gzip -t "$BACKUP_FILE"
+if [ -f "${BACKUP_FILE}.sha256" ]; then
+    sha256sum -c "${BACKUP_FILE}.sha256"
+    echo "[INFO] Checksum SHA-256 validado com sucesso."
 fi
 
-echo "[INFO] Descompactando e restaurando base de dados..."
-gunzip -c "$BACKUP_FILE" | docker exec -i camilalash_postgres_prod psql -U camilalash_admin -d "$TARGET_DB"
+if [ "$FORCE" != "true" ]; then
+    echo "[ATENÇÃO] Você está prestes a restaurar o banco '$TARGET_DB' a partir de '$BACKUP_FILE'."
+    read -r -p "Deseja continuar? (s/N): " confirm
+    if [ "$confirm" != "s" ] && [ "$confirm" != "S" ]; then
+        echo "Operação cancelada pelo usuário."
+        exit 0
+    fi
+fi
 
-echo "[SUCCESS] Restauração concluída com sucesso!"
+echo "[INFO] Restaurando base de dados '${TARGET_DB}' no container '${CONTAINER}'..."
+gunzip -c "$BACKUP_FILE" | docker exec -i "${CONTAINER}" psql -v ON_ERROR_STOP=1 -U "${DB_USER}" -d "${TARGET_DB}"
+
+echo "[SUCCESS] Restauração concluída e validada com ON_ERROR_STOP=1!"

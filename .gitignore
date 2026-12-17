@@ -23,12 +23,22 @@ dist-ssr
 *.sln
 *.sw?
 
-# Environment variables
+# Environment & Secrets (NEVER commit prod/env secrets)
 .env
-.env*.local
+.env.*
+!.env.example
+*.pem
+*.key
 
-# Vitest
-coverage
+# Backups & Database Dumps
+backups/
+*.sql
+*.sql.gz
+*.dump
+*.sha256
 
-# Persistent database storage on host
-data/
+# Test & Coverage Artifacts
+coverage/
+playwright-report/
+test-results/
+blob-report/

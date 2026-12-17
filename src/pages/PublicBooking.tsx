@@ -17,7 +17,7 @@ import {
   Loader2
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { publicBookingService, PublicService, PublicStudioInfo } from '../services/publicBooking.service';
+import { publicBookingService, PublicService, PublicSlot, PublicStudioInfo } from '../services/publicBooking.service';
 
 export const PublicBooking: React.FC = () => {
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
@@ -27,12 +27,12 @@ export const PublicBooking: React.FC = () => {
 
   const [selectedService, setSelectedService] = useState<PublicService | null>(null);
   const [selectedDate, setSelectedDate] = useState<string>(() => {
-    const today = new Date();
-    return today.toISOString().split('T')[0];
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
   });
-  const [availableSlots, setAvailableSlots] = useState<string[]>([]);
+  const [availableSlots, setAvailableSlots] = useState<PublicSlot[]>([]);
   const [isLoadingSlots, setIsLoadingSlots] = useState(false);
-  const [selectedTime, setSelectedTime] = useState<string>('');
+  const [selectedSlot, setSelectedSlot] = useState<PublicSlot | null>(null);
 
   const [clientName, setClientName] = useState('');
   const [clientPhone, setClientPhone] = useState('');
@@ -83,14 +83,14 @@ export const PublicBooking: React.FC = () => {
     setStep(2);
   };
 
-  const handleSelectSlot = (time: string) => {
-    setSelectedTime(time);
+  const handleSelectSlot = (slot: PublicSlot) => {
+    setSelectedSlot(slot);
     setStep(3);
   };
 
   const handleSubmitBooking = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!clientName.trim() || !clientPhone.trim() || !selectedService || !selectedTime) {
+    if (!clientName.trim() || !clientPhone.trim() || !selectedService || !selectedSlot) {
       toast.error('Por favor, preencha todos os campos obrigatórios.');
       return;
     }
@@ -101,21 +101,19 @@ export const PublicBooking: React.FC = () => {
         client_name: clientName.trim(),
         client_phone: clientPhone.trim(),
         service_id: selectedService.id,
-        date: selectedDate,
-        start_time: selectedTime,
-        notes: clientNotes.trim() || undefined
+        start_time: selectedSlot.start_time,
+        notes: clientNotes.trim() || undefined,
       });
-      toast.success('Agendamento confirmado com sucesso!');
+      toast.success('Agendamento solicitado com sucesso!');
       setStep(4);
-    } catch (err: any) {
-      const msg = err.response?.data?.error || err.message || 'Falha ao confirmar agendamento. Tente outro horário.';
-      toast.error(msg);
+    } catch (err: unknown) {
+      toast.error((err as Error).message || 'Falha ao confirmar agendamento. Tente outro horário.');
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  const formattedWhatsapp = studioInfo?.whatsapp || '5511999999999';
+  const formattedWhatsapp = studioInfo?.whatsapp || studioInfo?.phone || '';
 
   return (
     <div className="min-h-screen bg-studio-bg dark:bg-studio-darkBg text-studio-text dark:text-champagne-100 flex flex-col justify-between">
@@ -224,9 +222,9 @@ export const PublicBooking: React.FC = () => {
 
                     <div className="text-right shrink-0">
                       <div className="text-base font-bold text-gold-600 dark:text-gold-400">
-                        R$ {(srv.price_cents / 100).toFixed(2)}
+                        R$ {(srv.price_cents / 100).toFixed(2).replace('.', ',')}
                       </div>
-                      <span className="text-[10px] text-studio-muted block">em até 3x</span>
+                      <span className="text-[10px] text-studio-muted block">Agendar →</span>
                     </div>
                   </div>
                 ))}
@@ -287,14 +285,14 @@ export const PublicBooking: React.FC = () => {
                 </div>
               ) : (
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                  {availableSlots.map(time => (
+                  {availableSlots.map((slot) => (
                     <button
-                      key={time}
+                      key={slot.start_time}
                       type="button"
-                      onClick={() => handleSelectSlot(time)}
+                      onClick={() => handleSelectSlot(slot)}
                       className="p-3 rounded-xl border border-champagne-300 dark:border-studio-darkBorder hover:border-gold-500 hover:bg-gold-50 dark:hover:bg-gold-950/30 text-xs font-bold text-studio-text dark:text-champagne-200 transition-all text-center"
                     >
-                      {time}
+                      {slot.time_label}
                     </button>
                   ))}
                 </div>
@@ -304,13 +302,13 @@ export const PublicBooking: React.FC = () => {
         )}
 
         {/* Step 3: Dados da Cliente */}
-        {step === 3 && selectedService && selectedTime && (
+        {step === 3 && selectedService && selectedSlot && (
           <div className="space-y-5">
             <button
               onClick={() => setStep(2)}
               className="text-xs text-gold-600 dark:text-gold-400 font-semibold hover:underline flex items-center gap-1"
             >
-              ← Voltar e alterar horário ({selectedDate} às {selectedTime})
+              ← Voltar e alterar horário ({selectedDate} às {selectedSlot.time_label})
             </button>
 
             <div className="text-center space-y-1">
@@ -375,7 +373,7 @@ export const PublicBooking: React.FC = () => {
                   • <strong>{selectedService.name}</strong> (R$ {(selectedService.price_cents / 100).toFixed(2)})
                 </div>
                 <div className="text-studio-muted dark:text-champagne-400">
-                  • Data: <strong>{new Date(selectedDate + 'T00:00:00').toLocaleDateString('pt-BR')}</strong> às <strong>{selectedTime}</strong>
+                  • Data: <strong>{new Date(selectedDate + 'T12:00:00').toLocaleDateString('pt-BR')}</strong> às <strong>{selectedSlot.time_label}</strong>
                 </div>
               </div>
 
@@ -402,7 +400,7 @@ export const PublicBooking: React.FC = () => {
                 Agendamento Solicitado com Sucesso!
               </h2>
               <p className="text-xs text-studio-muted dark:text-champagne-400 max-w-md mx-auto">
-                Olá, <strong>{clientName}</strong>! Seu agendamento para <strong>{selectedService?.name}</strong> no dia <strong>{new Date(selectedDate + 'T00:00:00').toLocaleDateString('pt-BR')}</strong> às <strong>{selectedTime}</strong> foi registrado no sistema.
+                Olá, <strong>{clientName}</strong>! Seu agendamento para <strong>{selectedService?.name}</strong> no dia <strong>{new Date(selectedDate + 'T12:00:00').toLocaleDateString('pt-BR')}</strong> às <strong>{selectedSlot?.time_label}</strong> foi registrado no sistema.
               </p>
             </div>
 
@@ -419,17 +417,19 @@ export const PublicBooking: React.FC = () => {
               </ul>
             </div>
 
-            <div className="pt-2">
-              <a
-                href={`https://wa.me/${formattedWhatsapp.replace(/\D/g, '')}?text=${encodeURIComponent(`Olá Camila! Acabei de fazer meu agendamento pelo site para ${selectedService?.name} no dia ${selectedDate} às ${selectedTime}.`)}`}
-                target="_blank"
-                rel="noreferrer"
-                className="btn-primary inline-flex items-center gap-2 text-xs py-2.5 px-6 font-bold"
-              >
-                <Phone className="w-4 h-4" />
-                Falar com Camila no WhatsApp
-              </a>
-            </div>
+            {formattedWhatsapp && (
+              <div className="pt-2">
+                <a
+                  href={`https://wa.me/${formattedWhatsapp.replace(/\D/g, '')}?text=${encodeURIComponent(`Olá! Acabei de fazer meu agendamento pelo site para ${selectedService?.name} no dia ${selectedDate} às ${selectedSlot?.time_label}.`)}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="btn-primary inline-flex items-center gap-2 text-xs py-2.5 px-6 font-bold"
+                >
+                  <Phone className="w-4 h-4" />
+                  Confirmar pelo WhatsApp
+                </a>
+              </div>
+            )}
           </div>
         )}
 

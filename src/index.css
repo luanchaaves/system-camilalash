@@ -9,12 +9,30 @@
   }
 
   body {
-    @apply bg-champagne-50 text-studio-text antialiased selection:bg-gold-200 selection:text-gold-900;
+    @apply bg-champagne-50 text-studio-text antialiased selection:bg-gold-200 selection:text-gold-900 dark:bg-[#141210] dark:text-[#F5EFE6];
     font-family: var(--font-sans);
   }
 
   h1, h2, h3, h4, .font-serif {
     font-family: var(--font-serif);
+  }
+}
+
+@layer components {
+  .card {
+    @apply bg-white dark:bg-[#1E1B18] border border-champagne-200/80 dark:border-[#302A24] rounded-2xl shadow-sm transition-colors;
+  }
+
+  .input-field {
+    @apply w-full px-3.5 py-2.5 text-sm bg-champagne-50/70 dark:bg-[#151311] border border-champagne-200 dark:border-[#38312A] rounded-xl text-studio-text dark:text-[#F5EFE6] placeholder:text-studio-muted/70 focus:outline-none focus:ring-2 focus:ring-gold-400/30 focus:border-gold-500 transition-all;
+  }
+
+  .btn-primary {
+    @apply inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium text-white bg-gradient-to-r from-gold-500 to-gold-600 hover:from-gold-600 hover:to-gold-700 shadow-sm active:scale-[0.99] disabled:opacity-60 disabled:cursor-not-allowed transition-all;
+  }
+
+  .btn-secondary {
+    @apply inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium text-studio-text dark:text-[#EAE0D5] bg-white dark:bg-[#26221E] border border-champagne-200 dark:border-[#3A332C] hover:bg-champagne-50 dark:hover:bg-[#2E2924] active:scale-[0.99] disabled:opacity-60 disabled:cursor-not-allowed transition-all;
   }
 }
 

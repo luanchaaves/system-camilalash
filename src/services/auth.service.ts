@@ -11,30 +11,46 @@ export interface LoginCredentials {
   password?: string;
 }
 
+interface BackendUser {
+  id: string;
+  email: string;
+  full_name?: string;
+  fullName?: string;
+  role: string;
+  organization_id?: string;
+  organization_name?: string;
+  avatar_url?: string | null;
+}
+
 interface LoginResponse {
-  user: {
-    id: string;
-    email: string;
-    full_name: string;
-    fullName?: string;
-    role: string;
-    organization_id?: string;
-    organizationId?: string;
-  };
-  accessToken: string;
+  user: BackendUser;
+  accessToken?: string;
+  token?: string;
   refreshToken: string;
-  expiresIn: string;
 }
 
 interface UserMeResponse {
-  userId: string;
+  user?: BackendUser;
   id?: string;
-  email: string;
-  fullName: string;
+  userId?: string;
+  email?: string;
   full_name?: string;
-  role: string;
-  organizationId: string;
-  organizationName: string;
+  fullName?: string;
+  role?: string;
+  avatar_url?: string | null;
+}
+
+function mapUserToProfile(u: BackendUser): Profile {
+  const roleLower = (u.role || '').toLowerCase();
+  return {
+    id: u.id,
+    email: u.email,
+    full_name: u.full_name || u.fullName || '',
+    role: roleLower === 'owner' || roleLower === 'admin' ? 'admin' : 'staff',
+    avatar_url: u.avatar_url || undefined,
+    created_at: new Date().toISOString(),
+    updated_at: new Date().toISOString(),
+  };
 }
 
 export const authService = {
@@ -44,18 +60,21 @@ export const authService = {
 
     try {
       const data = await apiClient.get<UserMeResponse>('/auth/me');
-      const profile: Profile = {
-        id: data.userId || data.id || '',
-        email: data.email,
-        full_name: data.fullName || data.full_name || '',
-        role: (data.role?.toLowerCase() === 'owner' || data.role?.toLowerCase() === 'admin') ? 'admin' : 'staff',
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
+      const rawUser: BackendUser = data.user || {
+        id: data.id || data.userId || '',
+        email: data.email || '',
+        full_name: data.full_name || data.fullName || '',
+        role: data.role || 'staff',
+        avatar_url: data.avatar_url || null,
       };
+      if (!rawUser.id || !rawUser.email) {
+        apiClient.clearTokens();
+        return null;
+      }
+      const profile = mapUserToProfile(rawUser);
       apiClient.setStoredUser(profile);
       return profile;
     } catch {
-      // If token expired and refresh fails, return stored or null
       apiClient.clearTokens();
       return null;
     }
@@ -67,17 +86,13 @@ export const authService = {
       password: credentials.password || '',
     });
 
-    apiClient.setTokens(data.accessToken, data.refreshToken);
+    const accessToken = data.accessToken || data.token;
+    if (!accessToken) {
+      throw new Error('Resposta de autenticação inválida do servidor.');
+    }
 
-    const profile: Profile = {
-      id: data.user.id,
-      email: data.user.email,
-      full_name: data.user.full_name || data.user.fullName || '',
-      role: (data.user.role?.toLowerCase() === 'owner' || data.user.role?.toLowerCase() === 'admin') ? 'admin' : 'staff',
-      created_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
-    };
-
+    apiClient.setTokens(accessToken, data.refreshToken);
+    const profile = mapUserToProfile(data.user);
     apiClient.setStoredUser(profile);
     return profile;
   },
@@ -85,9 +100,7 @@ export const authService = {
   async logout(): Promise<void> {
     const refreshToken = apiClient.getRefreshToken();
     try {
-      if (refreshToken) {
-        await apiClient.post('/auth/logout', { refreshToken });
-      }
+      await apiClient.post('/auth/logout', refreshToken ? { refreshToken } : {});
     } catch {
       // ignore network logout errors
     } finally {

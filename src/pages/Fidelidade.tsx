@@ -33,6 +33,31 @@ export const Fidelidade: React.FC = () => {
   const [selectedTierFilter, setSelectedTierFilter] = useState('ALL');
   const [accounts, setAccounts] = useState<LoyaltyAccount[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [adjustModal, setAdjustModal] = useState<{
+    clientId: string;
+    points: number;
+    reason: string;
+  } | null>(null);
+  const [isAdjusting, setIsAdjusting] = useState(false);
+
+  const handleAdjustSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!adjustModal || !adjustModal.clientId || adjustModal.points === 0) {
+      toast.error('Selecione uma cliente e informe os pontos.');
+      return;
+    }
+    setIsAdjusting(true);
+    try {
+      await loyaltyService.adjustPoints(adjustModal.clientId, adjustModal.points, adjustModal.reason);
+      toast.success('Saldo de pontos atualizado com sucesso!');
+      setAdjustModal(null);
+      await loadRanking();
+    } catch (err: unknown) {
+      toast.error((err as Error).message || 'Erro ao ajustar pontos.');
+    } finally {
+      setIsAdjusting(false);
+    }
+  };
 
   const [rewards] = useState<LoyaltyReward[]>([
     {
@@ -194,8 +219,10 @@ export const Fidelidade: React.FC = () => {
             <TrendingUp className="w-5 h-5" />
           </div>
           <div>
-            <div className="text-xs text-studio-muted dark:text-champagne-400 font-semibold">Taxa de Retorno</div>
-            <div className="text-xl font-bold text-studio-text dark:text-champagne-100">84%</div>
+            <div className="text-xs text-studio-muted dark:text-champagne-400 font-semibold">Pontos em Circulação</div>
+            <div className="text-xl font-bold text-studio-text dark:text-champagne-100">
+              {accounts.reduce((acc, a) => acc + (a.points_balance || 0), 0)} pts
+            </div>
           </div>
         </div>
       </div>
@@ -305,9 +332,12 @@ export const Fidelidade: React.FC = () => {
                 <Gift className="w-4 h-4 text-gold-500" />
                 Catálogo de Resgates
               </h2>
-              <button className="btn-primary text-xs py-1 px-2.5 flex items-center gap-1">
+              <button
+                onClick={() => setAdjustModal({ clientId: accounts[0]?.client_id || '', points: 50, reason: 'Bonificação de atendimento' })}
+                className="btn-primary text-xs py-1 px-2.5 flex items-center gap-1"
+              >
                 <Plus className="w-3.5 h-3.5" />
-                Novo Mimo
+                Lançar Pontos
               </button>
             </div>
 
@@ -332,7 +362,16 @@ export const Fidelidade: React.FC = () => {
                     <span>
                       Nível mínimo: <strong>{reward.tierRequired}</strong>
                     </span>
-                    <button className="text-gold-600 dark:text-gold-400 font-bold hover:underline">
+                    <button
+                      onClick={() =>
+                        setAdjustModal({
+                          clientId: accounts[0]?.client_id || '',
+                          points: -reward.pointsRequired,
+                          reason: `Resgate: ${reward.title}`,
+                        })
+                      }
+                      className="text-gold-600 dark:text-gold-400 font-bold hover:underline"
+                    >
                       Resgatar p/ Cliente
                     </button>
                   </div>
@@ -341,18 +380,73 @@ export const Fidelidade: React.FC = () => {
             </div>
           </div>
 
-          {/* Card explicativo */}
           <div className="card p-5 bg-gradient-to-br from-gold-500/10 to-champagne-100/30 dark:from-gold-950/30 dark:to-studio-darkCard border-gold-300 dark:border-gold-800">
             <h4 className="text-xs font-bold text-gold-700 dark:text-gold-300 flex items-center gap-1.5 mb-2">
               <Sparkles className="w-4 h-4 text-gold-500" />
-              Automação WhatsApp VIP
+              Regras de Níveis VIP
             </h4>
             <p className="text-xs text-studio-muted dark:text-champagne-400 leading-relaxed">
-              O sistema avisa a cliente automaticamente via WhatsApp quando ela atinge a pontuação suficiente para um novo mimo ou sobe de categoria para o nível Diamante VIP.
+              Silver a partir de 150 pts • Gold a partir de 300 pts • Diamante VIP a partir de 500 pts acumulados. Todos os ajustes ficam registrados na auditoria.
             </p>
           </div>
         </div>
       </div>
+
+      {/* Modal Lançar / Resgatar Pontos */}
+      {adjustModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
+          <div className="w-full max-w-md card p-6 space-y-4">
+            <h3 className="text-lg font-serif font-bold text-studio-text dark:text-champagne-100">
+              {adjustModal.points < 0 ? 'Resgatar Recompensa' : 'Lançar / Ajustar Pontos'}
+            </h3>
+            <form onSubmit={handleAdjustSubmit} className="space-y-3">
+              <div>
+                <label className="block text-xs font-semibold mb-1">Cliente *</label>
+                <select
+                  value={adjustModal.clientId}
+                  onChange={(e) => setAdjustModal({ ...adjustModal, clientId: e.target.value })}
+                  required
+                  className="input-field"
+                >
+                  <option value="">Selecione a cliente...</option>
+                  {accounts.map((a) => (
+                    <option key={a.client_id} value={a.client_id}>
+                      {a.client?.full_name || 'Cliente'} ({a.points_balance} pts)
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold mb-1">Pontos (+ para adicionar, - para resgatar) *</label>
+                <input
+                  type="number"
+                  value={adjustModal.points}
+                  onChange={(e) => setAdjustModal({ ...adjustModal, points: Number(e.target.value) })}
+                  required
+                  className="input-field"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold mb-1">Motivo / Descrição</label>
+                <input
+                  type="text"
+                  value={adjustModal.reason}
+                  onChange={(e) => setAdjustModal({ ...adjustModal, reason: e.target.value })}
+                  className="input-field"
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button type="button" onClick={() => setAdjustModal(null)} className="btn-secondary text-xs">
+                  Cancelar
+                </button>
+                <button type="submit" disabled={isAdjusting} className="btn-primary text-xs">
+                  {isAdjusting ? 'Salvando...' : 'Confirmar Operação'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

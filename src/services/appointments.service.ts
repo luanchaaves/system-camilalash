@@ -1,6 +1,6 @@
 // ========================================================================
 // SISTEMA DE GESTÃO — CAMILA RODRIGUES BEAUTY STUDIO
-// Service: Appointments Service (Connected to Express & PostgreSQL API)
+// Service: Appointments Service (Aligned with Express & PostgreSQL API)
 // ========================================================================
 
 import {
@@ -39,9 +39,11 @@ interface RawBackendAppointment {
   start_time: string;
   end_time: string;
   duration_minutes: number;
-  total_cents: number;
-  deposit_cents: number;
-  remaining_cents: number;
+  total_amount_cents?: number;
+  total_cents?: number;
+  deposit_amount_cents?: number;
+  deposit_cents?: number;
+  remaining_cents?: number;
   payment_status: string;
   payment_method_id?: string | null;
   status: string;
@@ -94,6 +96,10 @@ function mapAppointmentType(type: string): AppointmentType {
 }
 
 function mapBackendAppointment(a: RawBackendAppointment): Appointment {
+  const totalCents = a.total_amount_cents ?? a.total_cents ?? 0;
+  const depositCents = a.deposit_amount_cents ?? a.deposit_cents ?? 0;
+  const remainingCents = a.remaining_cents ?? Math.max(0, totalCents - depositCents);
+
   return {
     id: a.id,
     user_id: a.user_id || a.organization_id || '',
@@ -103,9 +109,9 @@ function mapBackendAppointment(a: RawBackendAppointment): Appointment {
     start_time: a.start_time,
     end_time: a.end_time,
     duration_minutes: a.duration_minutes || 120,
-    total_amount: (a.total_cents || 0) / 100,
-    deposit_amount: (a.deposit_cents || 0) / 100,
-    remaining_amount: (a.remaining_cents || 0) / 100,
+    total_amount: totalCents / 100,
+    deposit_amount: depositCents / 100,
+    remaining_amount: remainingCents / 100,
     payment_status: mapPaymentStatus(a.payment_status),
     payment_method_id: a.payment_method_id || undefined,
     status: mapStatus(a.status),
@@ -173,9 +179,9 @@ export const appointmentsService = {
       appointment_type: dto.appointment_type.toUpperCase(),
       start_time: dto.start_time,
       end_time: dto.end_time,
-      duration_minutes: dto.duration_minutes,
-      total_amount: dto.total_amount,
-      deposit_amount: dto.deposit_amount || 0,
+      duration_minutes: Math.round(dto.duration_minutes),
+      total_amount_cents: Math.round(dto.total_amount * 100),
+      deposit_amount_cents: Math.round((dto.deposit_amount || 0) * 100),
       payment_method_id: dto.payment_method_id || null,
       status: (dto.status || 'scheduled').toUpperCase(),
       notes: dto.notes || null,
@@ -192,9 +198,9 @@ export const appointmentsService = {
     if (dto.appointment_type !== undefined) payload.appointment_type = dto.appointment_type.toUpperCase();
     if (dto.start_time !== undefined) payload.start_time = dto.start_time;
     if (dto.end_time !== undefined) payload.end_time = dto.end_time;
-    if (dto.duration_minutes !== undefined) payload.duration_minutes = dto.duration_minutes;
-    if (dto.total_amount !== undefined) payload.total_amount = dto.total_amount;
-    if (dto.deposit_amount !== undefined) payload.deposit_amount = dto.deposit_amount;
+    if (dto.duration_minutes !== undefined) payload.duration_minutes = Math.round(dto.duration_minutes);
+    if (dto.total_amount !== undefined) payload.total_amount_cents = Math.round(dto.total_amount * 100);
+    if (dto.deposit_amount !== undefined) payload.deposit_amount_cents = Math.round(dto.deposit_amount * 100);
     if (dto.payment_method_id !== undefined) payload.payment_method_id = dto.payment_method_id || null;
     if (dto.status !== undefined) payload.status = dto.status.toUpperCase();
     if (dto.notes !== undefined) payload.notes = dto.notes;
@@ -204,16 +210,35 @@ export const appointmentsService = {
   },
 
   async updateStatus(id: string, status: AppointmentStatus, cancellationReason?: string): Promise<Appointment> {
-    const updated = await apiClient.put<RawBackendAppointment>(`/appointments/${id}`, {
+    const updated = await apiClient.put<RawBackendAppointment>(`/appointments/${id}/status`, {
       status: status.toUpperCase(),
       cancellation_reason: cancellationReason || null,
     });
     return mapBackendAppointment(updated);
   },
 
-  async recordPayment(id: string, payment: { amount: number; payment_method_id?: string; notes?: string }): Promise<Appointment> {
-    const updated = await apiClient.post<RawBackendAppointment>(`/appointments/${id}/payments`, payment);
-    return mapBackendAppointment(updated);
+  async recordPayment(
+    id: string,
+    payment: { amount: number; payment_method_id?: string; notes?: string; idempotency_key?: string }
+  ): Promise<Appointment> {
+    const res = await apiClient.post<{ appointment: RawBackendAppointment; entry: unknown }>(
+      `/appointments/${id}/payments`,
+      {
+        amount_cents: Math.round(payment.amount * 100),
+        payment_method_id: payment.payment_method_id || null,
+        notes: payment.notes || undefined,
+        idempotency_key: payment.idempotency_key || `pay_${id}_${Date.now()}`,
+      }
+    );
+    return mapBackendAppointment(res.appointment);
+  },
+
+  async refund(id: string, payload: { amount?: number; reason?: string }): Promise<Appointment> {
+    const res = await apiClient.post<{ appointment: RawBackendAppointment }>(`/appointments/${id}/refund`, {
+      ...(payload.amount !== undefined ? { amount_cents: Math.round(payload.amount * 100) } : {}),
+      reason: payload.reason || undefined,
+    });
+    return mapBackendAppointment(res.appointment);
   },
 
   async delete(id: string): Promise<void> {

@@ -6,6 +6,7 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { Profile } from '../types';
 import { authService, LoginCredentials } from '../services/auth.service';
+import { apiClient } from '../lib/apiClient';
 
 interface AuthContextType {
   user: Profile | null;
@@ -33,6 +34,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     }
     loadUser();
+
+    const handleUnauthorized = () => {
+      apiClient.clearTokens();
+      setUser(null);
+    };
+    window.addEventListener('auth:unauthorized', handleUnauthorized);
+    return () => window.removeEventListener('auth:unauthorized', handleUnauthorized);
   }, []);
 
   const login = async (credentials: LoginCredentials) => {

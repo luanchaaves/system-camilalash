@@ -59,8 +59,8 @@ export function checkAppointmentConflict(
       continue;
     }
 
-    // Ignorar agendamentos cancelados ou com falta
-    if (app.status === 'cancelled') {
+    // Ignorar agendamentos cancelados, com falta ou reagendados
+    if (app.status === 'cancelled' || app.status === 'no_show' || app.status === 'rescheduled') {
       continue;
     }
 
