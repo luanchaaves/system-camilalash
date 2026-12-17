@@ -96,7 +96,16 @@ jobs:
           npm run db:seed
 
       - name: Real Integration Suite (20x Concurrency, Post-Restart DB Idempotency, RBAC FINANCIAL, Multi-Tenant IDOR)
-        run: npm run test:integration
+        run: |
+          set +e
+          npm run test:integration > /tmp/integration.log 2>&1
+          EXIT_CODE=$?
+          cat /tmp/integration.log
+          if [ "${EXIT_CODE}" -ne 0 ]; then
+            ERR_SUMMARY=$(tail -n 25 /tmp/integration.log | tr '\n' ' ' | cut -c1-900)
+            echo "::error title=Integration Failure::${ERR_SUMMARY}"
+            exit "${EXIT_CODE}"
+          fi
 
       - name: Real PostgreSQL Backup & Restore Verification (Isolated Restore DB)
         run: |
