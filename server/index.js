@@ -170,6 +170,8 @@ const shutdown = async (signal) => {
     console.log('[SHUTDOWN] Servidor e conexões de banco finalizadas.');
     process.exit(0);
   });
+  server.closeIdleConnections?.();
+  setTimeout(() => server.closeAllConnections?.(), 1000).unref();
 };
 
 process.on('SIGTERM', () => shutdown('SIGTERM'));

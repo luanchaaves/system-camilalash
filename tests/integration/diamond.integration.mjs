@@ -373,9 +373,10 @@ async function runTests() {
   assert.equal(seqReplay.status, 200, 'Sequential idempotent replay must return 200');
   assert.equal(seqReplay.data.entry.id, winningEntryId, 'Idempotent replay must return original entry');
 
-  // Post-restart durable idempotency test: kill and restart Express server process!
+  // Post-restart durable idempotency test: kill and wait for clean exit, then restart Express server process!
+  const exitPromise = new Promise((resolve) => serverProc.once('exit', resolve));
   serverProc.kill('SIGTERM');
-  await new Promise((r) => setTimeout(r, 800));
+  await exitPromise;
   serverProc = spawn(process.execPath, ['server/index.js'], {
     env: { ...process.env, PORT, NODE_ENV: 'test', TZ: 'America/Sao_Paulo' },
     stdio: ['ignore', 'pipe', 'pipe'],

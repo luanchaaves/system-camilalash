@@ -54,7 +54,7 @@ jobs:
       NODE_ENV: test
       PORT: 8189
       TZ: America/Sao_Paulo
-      DATABASE_URL: postgresql://camilalash_ci:camilalash_ci_password@localhost:5432/camilalash_ci?schema=public
+      DATABASE_URL: postgresql://camilalash_ci:camilalash_ci_password@localhost:5432/camilalash_ci?schema=public&connection_limit=25&pool_timeout=20
       REDIS_URL: redis://localhost:6379
       JWT_SECRET: ci_super_secure_jwt_secret_key_for_automated_testing_min_32_chars_2026
       JWT_REFRESH_SECRET: ci_super_secure_refresh_secret_key_for_automated_testing_min_32_2026

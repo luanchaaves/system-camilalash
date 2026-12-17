@@ -339,7 +339,7 @@ router.post('/book', async (req, res) => {
       });
 
       return { status: 201, appointment, minDepositCents };
-    });
+    }, { maxWait: 15000, timeout: 15000 });
 
     if (result.error) {
       return res.status(result.status).json({ error: result.error });

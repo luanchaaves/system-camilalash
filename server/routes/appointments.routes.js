@@ -256,7 +256,7 @@ router.post('/', async (req, res) => {
       }
 
       return appointment;
-    });
+    }, { maxWait: 15000, timeout: 15000 });
 
     await logAudit(orgId, req.user.userId, req.user.fullName, 'appointment', result.id, 'CREATE', null, {
       id: result.id,
@@ -583,7 +583,7 @@ router.post('/:id/payments', async (req, res) => {
       });
 
       return { status: 201, appointment: updatedApp, entry };
-    });
+    }, { maxWait: 15000, timeout: 15000 });
 
     if (result.error) {
       return res.status(result.status).json({ error: result.error });
