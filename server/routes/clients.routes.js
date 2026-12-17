@@ -120,7 +120,7 @@ router.post('/', async (req, res) => {
   try {
     const parseResult = clientSchema.safeParse(req.body);
     if (!parseResult.success) {
-      return res.status(400).json({ error: parseResult.error.errors[0].message });
+      return res.status(400).json({ error: parseResult.error.issues[0]?.message || 'Dados inválidos.' });
     }
 
     const orgId = req.user.organizationId;

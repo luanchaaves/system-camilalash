@@ -158,7 +158,37 @@ async function runTests() {
   const freshTokenA = loginA2.data.accessToken;
   console.log('✅ 3. Auth, /me, Refresh Rotation & Reuse Detection passed');
 
-  // 4. RBAC & Inactive User Enforcement
+  // 4. RBAC (RECEPTIONIST & FINANCIAL) & Inactive User Enforcement
+  const financialA = await prisma.user.create({
+    data: {
+      organization_id: orgA.id,
+      email: `financial_a_${ts}@test.local`,
+      full_name: 'Financial Test A',
+      password_hash: pwdHash,
+      role: 'FINANCIAL',
+      is_active: true,
+    },
+  });
+  const loginFin = await api('/api/auth/login', {
+    method: 'POST',
+    body: { email: financialA.email, password: 'Diamond@2026!' },
+  });
+  assert.equal(loginFin.status, 200);
+  const finToken = loginFin.data.accessToken;
+
+  const finEntryOk = await api('/api/finance/entries', {
+    method: 'POST',
+    token: finToken,
+    body: { description: `Entrada RBAC FINANCIAL ${ts}`, amount: 100, idempotency_key: `fin_rbac_${ts}` },
+  });
+  assert.equal(finEntryOk.status, 201, 'FINANCIAL role must be authorized to create financial entries');
+  const finAuditBlocked = await api('/api/settings/audit-logs', { token: finToken });
+  assert.equal(finAuditBlocked.status, 403, 'FINANCIAL role must get 403 on audit logs');
+
+  // Cleanup financial test entry
+  await prisma.financialEntry.delete({ where: { id: finEntryOk.data.id } });
+  await prisma.user.delete({ where: { id: financialA.id } });
+
   const loginRecep = await api('/api/auth/login', {
     method: 'POST',
     body: { email: recepA.email, password: 'Diamond@2026!' },
@@ -230,7 +260,7 @@ async function runTests() {
   assert.equal(crossPublic.status, 404, 'Public booking must reject foreign tenant service_id');
   console.log('✅ 5. Multi-Tenant Isolation & Anti-IDOR passed');
 
-  // 6. Scheduling Concurrency (5 simultaneous requests for exact same slot -> 1x 201, 4x 409)
+  // 6. Scheduling Concurrency (20 simultaneous requests for exact same slot -> 1x 201, 19x 409)
   const servicesRes = await api('/api/services', { token: freshTokenA });
   assert.equal(servicesRes.status, 200);
   const perolaService = servicesRes.data.services.find((s) => s.name === 'Volume Pérola VIP') || servicesRes.data.services[0];
@@ -248,7 +278,7 @@ async function runTests() {
   const slotEnd = new Date(slotStart.getTime() + 120 * 60000);
 
   const concurrentResults = await Promise.all(
-    Array.from({ length: 5 }, () =>
+    Array.from({ length: 20 }, () =>
       api('/api/appointments', {
         method: 'POST',
         token: freshTokenA,
@@ -267,9 +297,9 @@ async function runTests() {
   );
   const createdCount = concurrentResults.filter((r) => r.status === 201).length;
   const conflictCount = concurrentResults.filter((r) => r.status === 409).length;
-  assert.equal(createdCount, 1, `Expected exactly 1 created appointment under concurrency, got ${createdCount}`);
-  assert.equal(conflictCount, 4, `Expected exactly 4 conflicts (409) under concurrency, got ${conflictCount}`);
-  console.log('✅ 6. Scheduling Concurrency (5 parallel -> 1x 201, 4x 409) passed');
+  assert.equal(createdCount, 1, `Expected exactly 1 created appointment under 20x concurrency, got ${createdCount}`);
+  assert.equal(conflictCount, 19, `Expected exactly 19 conflicts (409) under 20x concurrency, got ${conflictCount}`);
+  console.log('✅ 6. Scheduling Concurrency (20 parallel -> 1x 201, 19x 409) passed');
 
   // 7. Financial Engine Zero-Duplication & Payment Independence
   const fullPaidApp = concurrentResults.find((r) => r.status === 201).data;
@@ -316,23 +346,58 @@ async function runTests() {
   });
   assert.equal(overpay.status, 400, 'Overpayment must be rejected with 400');
 
-  // 2 simultaneous payments of R$100 -> 1 succeeds (201), 1 fails (400)
-  const [pay1, pay2] = await Promise.all([
-    api(`/api/appointments/${partialApp.data.id}/payments`, {
-      method: 'POST',
-      token: freshTokenA,
-      body: { amount_cents: 10000, idempotency_key: `k1_${ts}` },
-    }),
-    api(`/api/appointments/${partialApp.data.id}/payments`, {
-      method: 'POST',
-      token: freshTokenA,
-      body: { amount_cents: 10000, idempotency_key: `k2_${ts}` },
-    }),
-  ]);
-  const paySuccessCount = [pay1, pay2].filter((r) => r.status === 201).length;
-  const payFailCount = [pay1, pay2].filter((r) => r.status === 400).length;
-  assert.equal(paySuccessCount, 1, 'Concurrent final payments must accept exactly 1');
-  assert.equal(payFailCount, 1, 'Second concurrent final payment must be rejected with 400');
+  // 20 simultaneous payments of R$100 with distinct keys -> 1 succeeds (201), 19 fail (400)
+  const concurrentPays = await Promise.all(
+    Array.from({ length: 20 }, (_, i) =>
+      api(`/api/appointments/${partialApp.data.id}/payments`, {
+        method: 'POST',
+        token: freshTokenA,
+        body: { amount_cents: 10000, idempotency_key: `conc_pay_${ts}_${i}` },
+      })
+    )
+  );
+  const paySuccess = concurrentPays.filter((r) => r.status === 201);
+  const payFails = concurrentPays.filter((r) => r.status === 400);
+  assert.equal(paySuccess.length, 1, `Expected 1 payment accepted under 20x concurrency, got ${paySuccess.length}`);
+  assert.equal(payFails.length, 19, `Expected 19 payments rejected with 400, got ${payFails.length}`);
+
+  // Sequential idempotency replay using the winning key
+  const winningEntryId = paySuccess[0].data.entry.id;
+  const winningKey = paySuccess[0].data.entry.idempotency_key;
+  assert.ok(winningKey, 'Idempotency key must be persisted in database column');
+  const seqReplay = await api(`/api/appointments/${partialApp.data.id}/payments`, {
+    method: 'POST',
+    token: freshTokenA,
+    body: { amount_cents: 10000, idempotency_key: winningKey },
+  });
+  assert.equal(seqReplay.status, 200, 'Sequential idempotent replay must return 200');
+  assert.equal(seqReplay.data.entry.id, winningEntryId, 'Idempotent replay must return original entry');
+
+  // Post-restart durable idempotency test: kill and restart Express server process!
+  serverProc.kill('SIGTERM');
+  await new Promise((r) => setTimeout(r, 800));
+  serverProc = spawn(process.execPath, ['server/index.js'], {
+    env: { ...process.env, PORT, NODE_ENV: 'test', TZ: 'America/Sao_Paulo' },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  await waitForHealth();
+
+  const postRestartReplay = await api(`/api/appointments/${partialApp.data.id}/payments`, {
+    method: 'POST',
+    token: freshTokenA,
+    body: { amount_cents: 10000, idempotency_key: winningKey },
+  });
+  assert.equal(postRestartReplay.status, 200, 'Post-restart idempotent replay must return 200');
+  assert.equal(postRestartReplay.data.entry.id, winningEntryId, 'Post-restart replay must return exact persisted DB entry');
+
+  // Refund test on partialApp
+  const refundRes = await api(`/api/appointments/${partialApp.data.id}/refund`, {
+    method: 'POST',
+    token: freshTokenA,
+    body: { reason: 'Teste de estorno Diamond' },
+  });
+  assert.equal(refundRes.status, 200);
+  assert.equal(refundRes.data.appointment.payment_status, 'REFUNDED');
 
   // Negative financial entry rejected
   const negEntry = await api('/api/finance/entries', {
@@ -341,7 +406,7 @@ async function runTests() {
     body: { description: 'Neg', amount: -50 },
   });
   assert.equal(negEntry.status, 400, 'Negative financial entry must be rejected');
-  console.log('✅ 7. Financial Engine (Zero Duplication, Concurrent Payment Lock, Overpayment & Negative Guards) passed');
+  console.log('✅ 7. Financial Engine (20x Concurrent Payments, Post-Restart DB Idempotency, Refund & Guards) passed');
 
   // 8. Inventory Negative Stock Guard
   const invItem = await api('/api/inventory/items', {

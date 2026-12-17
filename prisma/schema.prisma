@@ -373,10 +373,12 @@ model FinancialEntry {
   payment_method    PaymentMethod? @relation(fields: [payment_method_id], references: [id], onDelete: SetNull)
   date              DateTime       @db.Date
   status            EntryStatus    @default(RECEIVED)
+  idempotency_key   String?        @db.VarChar(128)
   notes             String?        @db.Text
   created_at        DateTime       @default(now())
   updated_at        DateTime       @updatedAt
 
+  @@unique([organization_id, idempotency_key])
   @@index([organization_id])
   @@index([date])
   @@index([appointment_id])

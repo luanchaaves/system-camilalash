@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # ========================================================================
 # BEAUTY STUDIO OS 2.0 — BACKUP AUTOMATIZADO POSTGRESQL COM VERIFICAÇÃO
+# Diretório gravável sem root: $HOME/.config/camilalash/backups (0700 / 0600)
 # Retenção: 30 dias | Checksum SHA-256 | Integridade gzip -t | Cron-Safe
 # ========================================================================
 
 set -euo pipefail
 
-BACKUP_DIR="${BACKUP_DIR:-/var/backups/camilalash}"
+BACKUP_DIR="${BACKUP_DIR:-${HOME}/.config/camilalash/backups}"
 CONTAINER="${POSTGRES_CONTAINER:-camilalash_postgres_prod}"
 DB_USER="${POSTGRES_USER:-camilalash_admin}"
 DB_NAME="${POSTGRES_DB:-camilalash_prod}"
@@ -19,12 +20,10 @@ FILEPATH="${BACKUP_DIR}/${FILENAME}"
 mkdir -p "${BACKUP_DIR}"
 chmod 700 "${BACKUP_DIR}"
 
-echo "[INFO] [$(date -Iseconds)] Iniciando backup consistente de '${DB_NAME}'..."
+echo "[INFO] [$(date -Iseconds)] Iniciando backup consistente de '${DB_NAME}' -> ${FILEPATH}"
 
-# Executa pg_dump sem -t (cron-safe) com falha propagada via pipefail
 docker exec "${CONTAINER}" pg_dump -U "${DB_USER}" --no-owner --no-acl --clean --if-exists "${DB_NAME}" | gzip -9 > "${FILEPATH}"
 
-# Valida arquivo não vazio e integridade do gzip
 if [ ! -s "${FILEPATH}" ]; then
     echo "[ERROR] Arquivo de backup vazio: ${FILEPATH}"
     rm -f "${FILEPATH}"
@@ -33,10 +32,10 @@ fi
 
 gzip -t "${FILEPATH}"
 sha256sum "${FILEPATH}" > "${FILEPATH}.sha256"
+chmod 600 "${FILEPATH}" "${FILEPATH}.sha256"
 
 BACKUP_SIZE=$(du -h "${FILEPATH}" | cut -f1)
-echo "[SUCCESS] [$(date -Iseconds)] Backup verificado: ${FILENAME} (${BACKUP_SIZE})"
+echo "[SUCCESS] [$(date -Iseconds)] Backup verificado (0600): ${FILEPATH} (${BACKUP_SIZE})"
 
-# Rotação com retenção de 30 dias (remove dump e checksum)
 find "${BACKUP_DIR}" -type f \( -name "camilalash_backup_*.sql.gz" -o -name "camilalash_backup_*.sql.gz.sha256" \) -mtime "+${RETENTION_DAYS}" -delete
 echo "[SUCCESS] [$(date -Iseconds)] Rotação (retenção ${RETENTION_DAYS} dias) concluída."

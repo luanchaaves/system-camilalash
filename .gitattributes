@@ -1,0 +1,4 @@
+* text=auto eol=lf
+# Preserve exact CRLF bytes of initial migration applied on VM 100 so Prisma SHA-256 checksum matches
+prisma/migrations/20261211000000_init/migration.sql text eol=crlf
+*.sh text eol=lf

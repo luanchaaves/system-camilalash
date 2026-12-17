@@ -247,7 +247,7 @@ router.get('/entries', async (req, res) => {
 });
 
 // POST /api/finance/entries
-router.post('/entries', authorize('OWNER', 'ADMIN', 'MANAGER', 'FINANCE', 'RECEPTIONIST'), async (req, res) => {
+router.post('/entries', authorize('OWNER', 'ADMIN', 'MANAGER', 'FINANCIAL', 'RECEPTIONIST'), async (req, res) => {
   try {
     const orgId = req.user.organizationId;
     const body = req.body || {};
@@ -276,6 +276,24 @@ router.post('/entries', authorize('OWNER', 'ADMIN', 'MANAGER', 'FINANCE', 'RECEP
     if (body.service_id && !service) return res.status(404).json({ error: 'Serviço não encontrado nesta organização.' });
     if (body.payment_method_id && !pm) return res.status(404).json({ error: 'Forma de pagamento não encontrada nesta organização.' });
 
+    const rawIdemKey = body.idempotency_key || req.headers['idempotency-key'] || null;
+    const cleanIdemKey = rawIdemKey ? String(rawIdemKey).trim().slice(0, 128) : null;
+
+    if (cleanIdemKey) {
+      const existingByKey = await prisma.financialEntry.findUnique({
+        where: {
+          organization_id_idempotency_key: {
+            organization_id: orgId,
+            idempotency_key: cleanIdemKey,
+          },
+        },
+        include: { client: true, service: true, payment_method: true },
+      });
+      if (existingByKey) {
+        return res.status(200).json(existingByKey);
+      }
+    }
+
     const entry = await prisma.financialEntry.create({
       data: {
         organization_id: orgId,
@@ -287,6 +305,7 @@ router.post('/entries', authorize('OWNER', 'ADMIN', 'MANAGER', 'FINANCE', 'RECEP
         payment_method_id: body.payment_method_id || null,
         date: new Date(body.date || Date.now()),
         status,
+        idempotency_key: cleanIdemKey,
         notes: body.notes || '',
       },
       include: { client: true, service: true, payment_method: true },
@@ -306,7 +325,7 @@ router.post('/entries', authorize('OWNER', 'ADMIN', 'MANAGER', 'FINANCE', 'RECEP
 });
 
 // PUT /api/finance/entries/:id
-router.put('/entries/:id', authorize('OWNER', 'ADMIN', 'MANAGER', 'FINANCE'), async (req, res) => {
+router.put('/entries/:id', authorize('OWNER', 'ADMIN', 'MANAGER', 'FINANCIAL'), async (req, res) => {
   try {
     const { id } = req.params;
     const orgId = req.user.organizationId;
@@ -376,7 +395,7 @@ router.put('/entries/:id', authorize('OWNER', 'ADMIN', 'MANAGER', 'FINANCE'), as
 });
 
 // DELETE /api/finance/entries/:id
-router.delete('/entries/:id', authorize('OWNER', 'ADMIN', 'MANAGER', 'FINANCE'), async (req, res) => {
+router.delete('/entries/:id', authorize('OWNER', 'ADMIN', 'MANAGER', 'FINANCIAL'), async (req, res) => {
   try {
     const { id } = req.params;
     const orgId = req.user.organizationId;
@@ -419,7 +438,7 @@ router.get('/expenses', async (req, res) => {
 });
 
 // POST /api/finance/expenses
-router.post('/expenses', authorize('OWNER', 'ADMIN', 'MANAGER', 'FINANCE'), async (req, res) => {
+router.post('/expenses', authorize('OWNER', 'ADMIN', 'MANAGER', 'FINANCIAL'), async (req, res) => {
   try {
     const orgId = req.user.organizationId;
     const body = req.body || {};
@@ -480,7 +499,7 @@ router.post('/expenses', authorize('OWNER', 'ADMIN', 'MANAGER', 'FINANCE'), asyn
 });
 
 // PUT /api/finance/expenses/:id
-router.put('/expenses/:id', authorize('OWNER', 'ADMIN', 'MANAGER', 'FINANCE'), async (req, res) => {
+router.put('/expenses/:id', authorize('OWNER', 'ADMIN', 'MANAGER', 'FINANCIAL'), async (req, res) => {
   try {
     const { id } = req.params;
     const orgId = req.user.organizationId;
@@ -555,7 +574,7 @@ router.put('/expenses/:id', authorize('OWNER', 'ADMIN', 'MANAGER', 'FINANCE'), a
 });
 
 // DELETE /api/finance/expenses/:id
-router.delete('/expenses/:id', authorize('OWNER', 'ADMIN', 'MANAGER', 'FINANCE'), async (req, res) => {
+router.delete('/expenses/:id', authorize('OWNER', 'ADMIN', 'MANAGER', 'FINANCIAL'), async (req, res) => {
   try {
     const { id } = req.params;
     const orgId = req.user.organizationId;
@@ -613,7 +632,7 @@ router.get('/payment-methods', async (req, res) => {
 });
 
 // POST /api/finance/payment-methods
-router.post('/payment-methods', authorize('OWNER', 'ADMIN', 'MANAGER', 'FINANCE'), async (req, res) => {
+router.post('/payment-methods', authorize('OWNER', 'ADMIN', 'MANAGER', 'FINANCIAL'), async (req, res) => {
   try {
     const orgId = req.user.organizationId;
     const { name, code, fee_percentage } = req.body || {};
@@ -642,7 +661,7 @@ router.post('/payment-methods', authorize('OWNER', 'ADMIN', 'MANAGER', 'FINANCE'
 });
 
 // PUT /api/finance/payment-methods/:id
-router.put('/payment-methods/:id', authorize('OWNER', 'ADMIN', 'MANAGER', 'FINANCE'), async (req, res) => {
+router.put('/payment-methods/:id', authorize('OWNER', 'ADMIN', 'MANAGER', 'FINANCIAL'), async (req, res) => {
   try {
     const { id } = req.params;
     const orgId = req.user.organizationId;
@@ -730,7 +749,7 @@ router.get('/expense-categories', async (req, res) => {
 });
 
 // POST /api/finance/expense-categories
-router.post('/expense-categories', authorize('OWNER', 'ADMIN', 'MANAGER', 'FINANCE'), async (req, res) => {
+router.post('/expense-categories', authorize('OWNER', 'ADMIN', 'MANAGER', 'FINANCIAL'), async (req, res) => {
   try {
     const orgId = req.user.organizationId;
     const { name, cost_type } = req.body || {};
@@ -758,7 +777,7 @@ router.post('/expense-categories', authorize('OWNER', 'ADMIN', 'MANAGER', 'FINAN
 });
 
 // PUT /api/finance/expense-categories/:id
-router.put('/expense-categories/:id', authorize('OWNER', 'ADMIN', 'MANAGER', 'FINANCE'), async (req, res) => {
+router.put('/expense-categories/:id', authorize('OWNER', 'ADMIN', 'MANAGER', 'FINANCIAL'), async (req, res) => {
   try {
     const { id } = req.params;
     const orgId = req.user.organizationId;

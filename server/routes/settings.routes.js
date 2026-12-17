@@ -170,7 +170,7 @@ const createUserSchema = z.object({
   email: z.string().email('E-mail inválido').transform((v) => v.trim().toLowerCase()),
   full_name: z.string().min(2, 'Nome inválido'),
   password: z.string().min(8, 'Senha deve ter no mínimo 8 caracteres'),
-  role: z.enum(['ADMIN', 'MANAGER', 'PROFESSIONAL', 'RECEPTIONIST', 'FINANCE']),
+  role: z.enum(['ADMIN', 'MANAGER', 'PROFESSIONAL', 'RECEPTIONIST', 'FINANCIAL']),
 });
 
 // POST /api/settings/users — Cria novo usuário na organização (OWNER/ADMIN)
@@ -178,7 +178,7 @@ router.post('/users', authenticate, authorize('OWNER', 'ADMIN'), async (req, res
   try {
     const parsed = createUserSchema.safeParse(req.body);
     if (!parsed.success) {
-      return res.status(400).json({ error: parsed.error.errors[0].message });
+      return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Dados inválidos.' });
     }
 
     const { email, full_name, password, role } = parsed.data;

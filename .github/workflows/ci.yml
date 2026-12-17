@@ -1,6 +1,8 @@
 # ========================================================================
-# BEAUTY STUDIO OS 2.0 — ENTERPRISE CI QUALITY GATE
-# Real PostgreSQL 16 + Redis 7, Prisma Migrations, Backend Boot, Integration & Build
+# BEAUTY STUDIO OS 2.0 — ENTERPRISE CI FINAL RELEASE GATE
+# Real PostgreSQL 16 + Redis 7, Prisma Migrations, Double Seed,
+# Unit (Vitest), 20x Concurrency Integration, Backup/Restore,
+# Authenticated Playwright E2E, Prod Audit (0 Critical/High) & Docker Build
 # ========================================================================
 
 name: Beauty Studio OS CI
@@ -20,7 +22,7 @@ permissions:
 
 jobs:
   quality-gate:
-    name: Typecheck, Unit, Real DB Integration & Docker Build
+    name: Full Release Gate (Unit, Real DB Integration, Backup/Restore, Authenticated E2E, Security & Docker)
     runs-on: ubuntu-latest
 
     services:
@@ -56,6 +58,9 @@ jobs:
       REDIS_URL: redis://localhost:6379
       JWT_SECRET: ci_super_secure_jwt_secret_key_for_automated_testing_min_32_chars_2026
       JWT_REFRESH_SECRET: ci_super_secure_refresh_secret_key_for_automated_testing_min_32_2026
+      E2E_BASE_URL: http://127.0.0.1:8189
+      E2E_ADMIN_EMAIL: ci-owner@camilalash.test
+      E2E_ADMIN_PASSWORD: CiOwnerPassword@2026!
 
     steps:
       - name: Checkout repository
@@ -78,25 +83,68 @@ jobs:
       - name: TypeScript Typecheck
         run: npm run typecheck
 
-      - name: Unit Tests (Vitest)
-        run: npm test
+      - name: Unit Tests (Vitest — isolated from E2E)
+        run: npm run test:unit
 
       - name: Production Frontend Build (Vite)
         run: npm run build
 
-      - name: Apply Prisma Migrations & Idempotent Seed on Real PostgreSQL
+      - name: Apply Prisma Migrations & Verify Idempotent Double Seed on Real PostgreSQL 16
         run: |
           npx prisma migrate deploy
           npm run db:seed
           npm run db:seed
 
-      - name: Real Backend Boot, Healthcheck, Security, Concurrency & Finance Integration Suite
+      - name: Real Integration Suite (20x Concurrency, Post-Restart DB Idempotency, RBAC FINANCIAL, Multi-Tenant IDOR)
         run: npm run test:integration
 
-      - name: Dependency Security Audit (Production Runtime Dependencies)
-        run: npm audit --omit=dev --audit-level=critical
+      - name: Real PostgreSQL Backup & Restore Verification (Isolated Restore DB)
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client-16
+          mkdir -p /tmp/ci-backups
+          chmod 700 /tmp/ci-backups
+          PGPASSWORD=camilalash_ci_password pg_dump -h 127.0.0.1 -U camilalash_ci --no-owner --no-acl --clean --if-exists camilalash_ci | gzip -9 > /tmp/ci-backups/ci_test.sql.gz
+          chmod 600 /tmp/ci-backups/ci_test.sql.gz
+          gzip -t /tmp/ci-backups/ci_test.sql.gz
+          sha256sum /tmp/ci-backups/ci_test.sql.gz > /tmp/ci-backups/ci_test.sql.gz.sha256
+          sha256sum -c /tmp/ci-backups/ci_test.sql.gz.sha256
+          PGPASSWORD=camilalash_ci_password createdb -h 127.0.0.1 -U camilalash_ci camilalash_restore_test
+          gunzip -c /tmp/ci-backups/ci_test.sql.gz | PGPASSWORD=camilalash_ci_password psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -U camilalash_ci -d camilalash_restore_test
+          RESTORED_SERVICES=$(PGPASSWORD=camilalash_ci_password psql -h 127.0.0.1 -U camilalash_ci -d camilalash_restore_test -tAc "SELECT COUNT(*) FROM services;")
+          echo "Restored services count: ${RESTORED_SERVICES}"
+          test "${RESTORED_SERVICES}" -ge 5
 
-      - name: Docker Production Image Build Validation
+      - name: Bootstrap Isolated E2E Admin & Run Full Authenticated Playwright E2E Suite
+        run: |
+          npm run admin:create -- "${E2E_ADMIN_EMAIL}" "CI Owner Camila" "${E2E_ADMIN_PASSWORD}"
+          npx playwright install --with-deps chromium
+          node server/index.js > /tmp/e2e-server.log 2>&1 &
+          SERVER_PID=$!
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8189/health > /dev/null; then break; fi
+            sleep 1
+          done
+          set +e
+          npm run test:e2e
+          E2E_EXIT=$?
+          kill "${SERVER_PID}" 2>/dev/null || true
+          if [ "${E2E_EXIT}" -ne 0 ]; then
+            cat /tmp/e2e-server.log
+            exit "${E2E_EXIT}"
+          fi
+
+      - name: Upload Playwright E2E Artifacts (JUnit & Traces on Failure)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-e2e-evidence
+          path: test-results/
+          if-no-files-found: ignore
+
+      - name: Dependency Security Audit (Production Runtime — 0 Critical & 0 High)
+        run: npm audit --omit=dev --audit-level=high
+
+      - name: Docker Production Image Build Validation (Node 22 LTS)
         uses: docker/build-push-action@v6
         with:
           context: .

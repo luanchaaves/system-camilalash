@@ -140,7 +140,7 @@ router.post('/', async (req, res) => {
   try {
     const parseResult = appointmentSchema.safeParse(req.body);
     if (!parseResult.success) {
-      return res.status(400).json({ error: parseResult.error.errors[0].message });
+      return res.status(400).json({ error: parseResult.error.issues[0]?.message || 'Dados inválidos.' });
     }
 
     const orgId = req.user.organizationId;
@@ -284,7 +284,7 @@ router.put('/:id', async (req, res) => {
 
     const parseResult = appointmentUpdateSchema.safeParse(req.body);
     if (!parseResult.success) {
-      return res.status(400).json({ error: parseResult.error.errors[0].message });
+      return res.status(400).json({ error: parseResult.error.issues[0]?.message || 'Dados inválidos.' });
     }
 
     const existing = await prisma.appointment.findFirst({
@@ -502,11 +502,17 @@ router.post('/:id/payments', async (req, res) => {
         return { error: 'Não é possível registrar pagamento para um atendimento cancelado ou com falta.', status: 400 };
       }
 
-      // Verificação de Idempotência: se já existe entrada com esta chave para o agendamento, retorna a existente
+      // Verificação de Idempotência persistida no banco (índice único organization_id + idempotency_key)
       if (effectiveIdempotencyKey) {
-        const existingByKey = appointment.financial_entries.find(
-          (e) => e.notes && e.notes.includes(`[idem:${effectiveIdempotencyKey}]`)
-        );
+        const cleanKey = String(effectiveIdempotencyKey).trim().slice(0, 128);
+        const existingByKey = await tx.financialEntry.findUnique({
+          where: {
+            organization_id_idempotency_key: {
+              organization_id: orgId,
+              idempotency_key: cleanKey,
+            },
+          },
+        });
         if (existingByKey) {
           return { status: 200, appointment, entry: existingByKey, idempotent: true };
         }
@@ -533,9 +539,9 @@ router.post('/:id/payments', async (req, res) => {
       const newRemaining = Math.max(0, appointment.total_amount_cents - newTotalPaid);
       const newPaymentStatus = computePaymentStatus(appointment.total_amount_cents, newTotalPaid);
 
-      const noteText = effectiveIdempotencyKey
-        ? `${notes || 'Pagamento registrado no studio'} [idem:${effectiveIdempotencyKey}]`
-        : notes || 'Pagamento registrado no studio';
+      const cleanIdemKey = effectiveIdempotencyKey
+        ? String(effectiveIdempotencyKey).trim().slice(0, 128)
+        : null;
 
       const entry = await tx.financialEntry.create({
         data: {
@@ -549,7 +555,8 @@ router.post('/:id/payments', async (req, res) => {
           payment_method_id: payment_method_id || appointment.payment_method_id,
           date: new Date(),
           status: 'RECEIVED',
-          notes: noteText,
+          idempotency_key: cleanIdemKey,
+          notes: notes || 'Pagamento registrado no studio',
         },
       });
 
@@ -598,7 +605,7 @@ router.post('/:id/payments', async (req, res) => {
 });
 
 // POST /api/appointments/:id/refund - Estorno Auditável Parcial ou Integral
-router.post('/:id/refund', authorize('OWNER', 'ADMIN', 'MANAGER', 'FINANCE'), async (req, res) => {
+router.post('/:id/refund', authorize('OWNER', 'ADMIN', 'MANAGER', 'FINANCIAL'), async (req, res) => {
   try {
     const { id } = req.params;
     const { amount_cents, reason } = req.body || {};

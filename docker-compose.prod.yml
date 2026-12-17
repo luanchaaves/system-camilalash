@@ -39,6 +39,7 @@ services:
           cpus: '2.0'
 
   # 2. Redis 7 para Filas BullMQ e Rate Limiting
+  # maxmemory 96mb garante margem segura de overhead/AOF mesmo sob override de 128 MiB
   camilalash_redis:
     image: redis:7-alpine
     container_name: camilalash_redis_prod
@@ -47,7 +48,7 @@ services:
     command: >
       redis-server
       --appendonly yes
-      --maxmemory 256mb
+      --maxmemory 96mb
       --maxmemory-policy noeviction
       --requirepass ${REDIS_PASSWORD:?REDIS_PASSWORD is required}
     environment:
@@ -65,7 +66,7 @@ services:
     deploy:
       resources:
         limits:
-          memory: 384M
+          memory: 192M
           cpus: '0.5'
 
   # 3. Backend API Express + Frontend SPA Vite
@@ -166,7 +167,7 @@ services:
       timeout: 5s
       retries: 3
     volumes:
-      - ./backups/prod:/backups
+      - ${BACKUP_HOST_DIR:-./backups/prod}:/backups
     depends_on:
       camilalash_postgres:
         condition: service_healthy
@@ -177,6 +178,28 @@ services:
         limits:
           memory: 256M
           cpus: '0.5'
+
+  # 6. Cloudflare Tunnel Dedicado (Opcional — ativado apenas com --profile cloudflare)
+  # Preserva cloudflared-pessoal sem publicar automaticamente o domínio nesta etapa
+  camilalash_cloudflared:
+    image: cloudflare/cloudflared:2025.4.0
+    container_name: camilalash_cloudflared_prod
+    profiles: ["cloudflare"]
+    restart: unless-stopped
+    logging: *default-logging
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-}
+    depends_on:
+      camilalash_api:
+        condition: service_healthy
+    networks:
+      - camilalash_net_prod
+    deploy:
+      resources:
+        limits:
+          memory: 128M
+          cpus: '0.25'
 
 volumes:
   camilalash_pgdata_prod:
