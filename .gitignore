@@ -30,10 +30,11 @@ dist-ssr
 *.pem
 *.key
 
-# Backups & Database Dumps
+# Backups & Database Dumps (preserve Prisma SQL migrations!)
 backups/
 data/
 *.sql
+!prisma/migrations/**/*.sql
 *.sql.gz
 *.dump
 *.sha256

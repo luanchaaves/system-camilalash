@@ -134,10 +134,13 @@ jobs:
             sleep 1
           done
           set +e
-          npm run test:e2e
+          npm run test:e2e > /tmp/e2e.log 2>&1
           E2E_EXIT=$?
+          cat /tmp/e2e.log
           kill "${SERVER_PID}" 2>/dev/null || true
           if [ "${E2E_EXIT}" -ne 0 ]; then
+            ERR_E2E=$(tail -n 30 /tmp/e2e.log | tr '\n' ' ' | cut -c1-900)
+            echo "::error title=Playwright E2E Failure::${ERR_E2E}"
             cat /tmp/e2e-server.log
             exit "${E2E_EXIT}"
           fi
