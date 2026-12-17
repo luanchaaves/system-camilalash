@@ -599,7 +599,7 @@ router.get('/payment-methods', async (req, res) => {
   try {
     const orgId = req.user.organizationId;
     const methods = await prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${'pm_seed:' + orgId}))`;
+      await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(hashtext(${'pm_seed:' + orgId}))`;
       let list = await tx.paymentMethod.findMany({
         where: { organization_id: orgId },
         orderBy: { name: 'asc' },
@@ -714,7 +714,7 @@ router.get('/expense-categories', async (req, res) => {
   try {
     const orgId = req.user.organizationId;
     const categories = await prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${'ec_seed:' + orgId}))`;
+      await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(hashtext(${'ec_seed:' + orgId}))`;
       let list = await tx.expenseCategory.findMany({
         where: { organization_id: orgId },
         orderBy: { name: 'asc' },

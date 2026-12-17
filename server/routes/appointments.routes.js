@@ -187,7 +187,7 @@ router.post('/', async (req, res) => {
 
     const result = await prisma.$transaction(async (tx) => {
       // Advisory lock transacional no PostgreSQL elimina double-booking sob concorrência real
-      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
+      await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(hashtext(${lockKey}))`;
 
       const conflict = await tx.appointment.findFirst({
         where: {
@@ -327,7 +327,7 @@ router.put('/:id', async (req, res) => {
     const lockKey = `agenda:${orgId}:${effectiveProfessionalId}:${start.toISOString().slice(0, 10)}`;
 
     const updated = await prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
+      await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(hashtext(${lockKey}))`;
 
       if (!['CANCELLED', 'NO_SHOW', 'RESCHEDULED'].includes(nextStatus)) {
         const conflict = await tx.appointment.findFirst({
@@ -487,7 +487,7 @@ router.post('/:id/payments', async (req, res) => {
 
     const result = await prisma.$transaction(async (tx) => {
       // Lock exclusivo por agendamento impede pagamentos concorrentes duplicados
-      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
+      await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(hashtext(${lockKey}))`;
 
       const appointment = await tx.appointment.findFirst({
         where: { id, organization_id: orgId },
@@ -614,7 +614,7 @@ router.post('/:id/refund', authorize('OWNER', 'ADMIN', 'MANAGER', 'FINANCIAL'), 
     const lockKey = `payment:${orgId}:${id}`;
 
     const result = await prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
+      await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(hashtext(${lockKey}))`;
 
       const appointment = await tx.appointment.findFirst({
         where: { id, organization_id: orgId },

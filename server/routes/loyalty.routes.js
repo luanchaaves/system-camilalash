@@ -40,7 +40,7 @@ router.post('/adjust', authorize('OWNER', 'ADMIN', 'MANAGER', 'RECEPTIONIST'), a
 
     const lockKey = `loyalty:${orgId}:${client_id}`;
     const result = await prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
+      await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(hashtext(${lockKey}))`;
 
       let account = await tx.loyaltyAccount.findFirst({
         where: { client_id, organization_id: orgId },

@@ -262,7 +262,7 @@ router.post('/book', async (req, res) => {
     const lockKey = `public_book:${org.id}:${brtDateStr}`;
 
     const result = await prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
+      await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(hashtext(${lockKey}))`;
 
       const conflict = await tx.appointment.findFirst({
         where: {
