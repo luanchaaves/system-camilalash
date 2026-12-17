@@ -234,10 +234,11 @@ test.describe('Operation Diamond — Independent Authenticated Journeys', () => 
     // Desktop sidebar accessibility
     await page.goto('/agenda', { waitUntil: 'load' });
     await expect(page.getByRole('complementary').getByRole('link', { name: 'Engenharia de Preços' })).toBeVisible();
+    await expect(page.getByRole('button', { name: /Novo Agendamento/i })).toBeVisible({ timeout: 10000 });
 
     for (const vp of VIEWPORTS) {
       await page.setViewportSize({ width: vp.width, height: vp.height });
-      await page.goto('/agenda', { waitUntil: 'load' });
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 4);
       expect(overflow, `Agenda overflow on ${vp.name}`).toBe(false);
     }
