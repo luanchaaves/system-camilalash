@@ -413,7 +413,7 @@ async function runTests() {
   const invItem = await api('/api/inventory/items', {
     method: 'POST',
     token: freshTokenA,
-    body: { name: `Cola Teste ${ts}`, category: 'ADHESIVES', quantity: 1, min_quantity: 1, cost_price: 90 },
+    body: { name: `Cola Teste ${ts}`, category: 'GLUE', quantity: 1, min_quantity: 1, cost_price: 90 },
   });
   assert.equal(invItem.status, 201);
   const negStock = await api('/api/inventory/movement', {

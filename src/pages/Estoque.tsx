@@ -32,11 +32,12 @@ export const Estoque: React.FC = () => {
 
   const CATEGORY_LABELS: Record<string, string> = {
     LASHES: 'Fios de Extensão',
-    ADHESIVES: 'Adesivos & Colas',
+    GLUE: 'Adesivos & Colas',
+    PADS: 'Pads & Protetores',
     DISPOSABLES: 'Descartáveis',
-    HYGIENE: 'Químicos & Higienização',
-    TOOLS: 'Pinças & Ferramentas',
-    RETAIL: 'Revenda',
+    CHEMICALS: 'Químicos & Higienização',
+    EQUIPMENT: 'Pinças & Equipamentos',
+    RESALE_PRODUCTS: 'Revenda',
     OTHER: 'Outros',
   };
 
@@ -325,11 +326,12 @@ export const Estoque: React.FC = () => {
                     className="w-full px-3 py-2 rounded-xl border border-champagne-300 dark:border-studio-darkBorder bg-champagne-50/50 dark:bg-studio-darkBg text-sm text-studio-text dark:text-champagne-100"
                   >
                     <option value="LASHES">Fios de Extensão</option>
-                    <option value="ADHESIVES">Adesivos & Colas</option>
+                    <option value="GLUE">Adesivos & Colas</option>
+                    <option value="PADS">Pads & Protetores</option>
                     <option value="DISPOSABLES">Descartáveis</option>
-                    <option value="HYGIENE">Químicos & Higienização</option>
-                    <option value="TOOLS">Pinças & Ferramentas</option>
-                    <option value="RETAIL">Revenda</option>
+                    <option value="CHEMICALS">Químicos & Higienização</option>
+                    <option value="EQUIPMENT">Pinças & Equipamentos</option>
+                    <option value="RESALE_PRODUCTS">Revenda</option>
                     <option value="OTHER">Outros</option>
                   </select>
                 </div>

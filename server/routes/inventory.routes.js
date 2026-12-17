@@ -10,8 +10,8 @@ import { authenticate, authorize, logAudit } from '../middleware/auth.js';
 const router = Router();
 router.use(authenticate);
 
-const VALID_CATEGORIES = new Set(['LASHES', 'ADHESIVES', 'DISPOSABLES', 'HYGIENE', 'TOOLS', 'RETAIL', 'OTHER']);
-const VALID_MOVEMENTS = new Set(['IN', 'OUT', 'ADJUSTMENT', 'PROCEDURE_CONSUMPTION', 'LOSS']);
+const VALID_CATEGORIES = new Set(['LASHES', 'GLUE', 'PADS', 'DISPOSABLES', 'CHEMICALS', 'RESALE_PRODUCTS', 'EQUIPMENT', 'OTHER']);
+const VALID_MOVEMENTS = new Set(['IN', 'OUT', 'ADJUSTMENT', 'WASTE', 'PROCEDURE_USE']);
 
 // GET /api/inventory - Items, Low Stock Alerts & Suppliers
 router.get('/', async (req, res) => {

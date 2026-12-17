@@ -10,7 +10,7 @@ import { authenticate, authorize, logAudit } from '../middleware/auth.js';
 const router = Router();
 router.use(authenticate);
 
-const VALID_ENTRY_CATEGORIES = new Set(['SERVICE', 'DEPOSIT', 'PRODUCT', 'COURSE', 'PACKAGE', 'OTHER']);
+const VALID_ENTRY_CATEGORIES = new Set(['SERVICE', 'DEPOSIT', 'PRODUCT', 'COURSE', 'SALE', 'OTHER']);
 const VALID_ENTRY_STATUSES = new Set(['PENDING', 'RECEIVED', 'REFUNDED', 'CANCELLED']);
 const VALID_EXPENSE_STATUSES = new Set(['PENDING', 'PAID', 'OVERDUE', 'CANCELLED']);
 const VALID_RECURRENCE = new Set(['NONE', 'WEEKLY', 'MONTHLY', 'YEARLY']);
