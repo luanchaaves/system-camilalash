@@ -23,7 +23,13 @@ function attachErrorCollectors(page: Page) {
   const consoleErrors: string[] = [];
   const serverErrors: string[] = [];
   page.on('console', (msg) => {
-    if (msg.type() === 'error') consoleErrors.push(msg.text());
+    if (msg.type() === 'error') {
+      const firstLine = msg.text().split('\n')[0].slice(0, 240);
+      consoleErrors.push(firstLine);
+    }
+  });
+  page.on('pageerror', (err) => {
+    consoleErrors.push(`pageerror: ${err.message.slice(0, 240)}`);
   });
   page.on('response', (res) => {
     if (res.status() >= 500) serverErrors.push(`${res.status()} ${res.url()}`);
@@ -211,6 +217,7 @@ test.describe('Operation Diamond — Independent Authenticated Journeys', () => 
       await page.goto(route, { waitUntil: 'networkidle' });
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 4);
       expect(overflow, `Overflow detected on ${route}`).toBe(false);
+      expect(consoleErrors, `Console errors on ${route}: ${consoleErrors.join(' | ')}`).toEqual([]);
     }
 
     // Honest NOT_CONFIGURED state for Google Calendar
