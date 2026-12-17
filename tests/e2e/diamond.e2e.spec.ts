@@ -23,7 +23,7 @@ test.describe('Operation Diamond — Public & Unauthenticated Guards', () => {
       if (res.url().includes('/api/db')) failedApiDb.push(res.url());
     });
 
-    await page.goto('/', { waitUntil: 'networkidle' });
+    await page.goto('/', { waitUntil: 'load' });
     await expect(page).toHaveURL(/\/login/);
     await expect(page.getByRole('heading', { name: 'Camila Rodrigues' })).toBeVisible();
     await expect(page.locator('input[type="email"]')).toHaveValue('');
@@ -36,7 +36,7 @@ test.describe('Operation Diamond — Public & Unauthenticated Guards', () => {
   for (const vp of VIEWPORTS) {
     test(`Login responsive check (${vp.name}: ${vp.width}x${vp.height}) has zero horizontal overflow`, async ({ page }) => {
       await page.setViewportSize({ width: vp.width, height: vp.height });
-      await page.goto('/login', { waitUntil: 'networkidle' });
+      await page.goto('/login', { waitUntil: 'load' });
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 2);
       expect(overflow).toBe(false);
     });
@@ -62,17 +62,17 @@ test.describe('Operation Diamond — Full Authenticated Business Journeys', () =
     await page.setViewportSize({ width: 1366, height: 768 });
 
     // 1. Real Login + Session Persistence after Reload
-    await page.goto('/login', { waitUntil: 'networkidle' });
+    await page.goto('/login', { waitUntil: 'load' });
     await page.locator('input[type="email"]').fill(ADMIN_EMAIL);
     await page.locator('input[type="password"]').fill(ADMIN_PASSWORD);
     await page.getByRole('button', { name: /Entrar no Sistema/i }).click();
 
     await page.waitForURL((url) => !url.pathname.includes('/login'), { timeout: 15000 });
-    await page.reload({ waitUntil: 'networkidle' });
+    await page.reload({ waitUntil: 'load' });
     await expect(page).not.toHaveURL(/\/login/);
 
     // 2. Servicos — Verify 5 Official Lash Procedures
-    await page.goto('/servicos', { waitUntil: 'networkidle' });
+    await page.goto('/servicos', { waitUntil: 'load' });
     for (const srv of ['Volume Cristal', 'Volume Esmeralda', 'Volume Jade', 'Volume Rubi', 'Volume Pérola VIP']) {
       await expect(page.getByText(srv).first()).toBeVisible();
     }
@@ -82,18 +82,18 @@ test.describe('Operation Diamond — Full Authenticated Business Journeys', () =
     const clientName = `Cliente E2E ${uniqueSuffix}`;
     const clientPhone = `119912${uniqueSuffix}`;
 
-    await page.goto('/clientes', { waitUntil: 'networkidle' });
+    await page.goto('/clientes', { waitUntil: 'load' });
     await page.getByRole('button', { name: /Nova Cliente/i }).click();
     await page.getByPlaceholder('Ex: Mariana Silva Santos').fill(clientName);
     await page.getByPlaceholder('11987654321').fill(clientPhone);
     await page.getByRole('button', { name: /Cadastrar Cliente/i }).click();
     await expect(page.getByText(clientName).first()).toBeVisible({ timeout: 10000 });
 
-    await page.reload({ waitUntil: 'networkidle' });
+    await page.reload({ waitUntil: 'load' });
     await expect(page.getByText(clientName).first()).toBeVisible({ timeout: 10000 });
 
     // 4. Agenda — Day/Week/Month views, Create Appointment, Drawer, Status & Payment
-    await page.goto('/agenda', { waitUntil: 'networkidle' });
+    await page.goto('/agenda', { waitUntil: 'load' });
     await expect(page.getByText('Central de Agenda & Atendimentos')).toBeVisible();
 
     await page.getByRole('button', { name: 'Timeline Dia' }).click();
@@ -109,7 +109,7 @@ test.describe('Operation Diamond — Full Authenticated Business Journeys', () =
 
     // Verify appointment appears and persists after reload
     await expect(page.getByText(clientName).first()).toBeVisible({ timeout: 10000 });
-    await page.reload({ waitUntil: 'networkidle' });
+    await page.reload({ waitUntil: 'load' });
     await expect(page.getByText(clientName).first()).toBeVisible({ timeout: 10000 });
 
     // Open Detail Drawer -> Confirm -> Complete -> Record Payment
@@ -121,16 +121,16 @@ test.describe('Operation Diamond — Full Authenticated Business Journeys', () =
 
     // 5. Estoque — Create item, +1, -1 & verify persistence
     const itemName = `Cola E2E ${uniqueSuffix}`;
-    await page.goto('/estoque', { waitUntil: 'networkidle' });
+    await page.goto('/estoque', { waitUntil: 'load' });
     await page.getByRole('button', { name: /Novo Insumo/i }).click();
     await page.getByPlaceholder(/Ex: Fios Nagaraku/i).fill(itemName);
     await page.getByRole('button', { name: /Salvar Insumo/i }).click();
     await expect(page.getByText(itemName).first()).toBeVisible({ timeout: 10000 });
-    await page.reload({ waitUntil: 'networkidle' });
+    await page.reload({ waitUntil: 'load' });
     await expect(page.getByText(itemName).first()).toBeVisible({ timeout: 10000 });
 
     // 6. Prontuario — Create Lash Chart & open "Ver Detalhes"
-    await page.goto('/prontuario', { waitUntil: 'networkidle' });
+    await page.goto('/prontuario', { waitUntil: 'load' });
     await page.getByRole('button', { name: /Nova Ficha Técnica/i }).click();
     await page.locator('select').first().selectOption({ label: `${clientName} (${clientPhone})` });
     await page.getByRole('button', { name: /Salvar Ficha/i }).click();
@@ -141,7 +141,7 @@ test.describe('Operation Diamond — Full Authenticated Business Journeys', () =
 
     // 7. Navigate remaining authenticated modules cleanly (Financeiro, Precificacao, Fidelidade, Cursos, Relatorios, Configuracoes)
     for (const route of ['/financeiro', '/precificacao', '/fidelidade', '/cursos', '/relatorios', '/configuracoes']) {
-      await page.goto(route, { waitUntil: 'networkidle' });
+      await page.goto(route, { waitUntil: 'load' });
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 4);
       expect(overflow, `Overflow detected on ${route}`).toBe(false);
     }
@@ -153,7 +153,7 @@ test.describe('Operation Diamond — Full Authenticated Business Journeys', () =
     // 8. Authenticated Responsiveness across 5 viewports on /agenda + Mobile Drawer check
     for (const vp of VIEWPORTS) {
       await page.setViewportSize({ width: vp.width, height: vp.height });
-      await page.goto('/agenda', { waitUntil: 'networkidle' });
+      await page.goto('/agenda', { waitUntil: 'load' });
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 4);
       expect(overflow, `Agenda overflow on ${vp.name}`).toBe(false);
     }
@@ -166,7 +166,7 @@ test.describe('Operation Diamond — Full Authenticated Business Journeys', () =
 
     // 9. Public Booking Portal (/agendar)
     await page.setViewportSize({ width: 1366, height: 768 });
-    await page.goto('/agendar', { waitUntil: 'networkidle' });
+    await page.goto('/agendar', { waitUntil: 'load' });
     await expect(page.getByText('Escolha seu Procedimento')).toBeVisible();
     await expect(page.getByText('Volume Cristal').first()).toBeVisible();
 
