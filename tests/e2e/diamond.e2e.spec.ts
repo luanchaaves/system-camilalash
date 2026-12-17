@@ -208,7 +208,7 @@ test.describe('Operation Diamond — Independent Authenticated Journeys', () => 
     await loginAsAdmin(page);
 
     for (const route of ['/financeiro', '/precificacao', '/fidelidade', '/cursos', '/relatorios', '/configuracoes']) {
-      await page.goto(route, { waitUntil: 'load' });
+      await page.goto(route, { waitUntil: 'networkidle' });
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 4);
       expect(overflow, `Overflow detected on ${route}`).toBe(false);
     }
@@ -218,12 +218,12 @@ test.describe('Operation Diamond — Independent Authenticated Journeys', () => 
     await expect(page.getByText(/NÃO CONFIGURADO/i).first()).toBeVisible();
 
     // Public Booking Portal
-    await page.goto('/agendar', { waitUntil: 'load' });
+    await page.goto('/agendar', { waitUntil: 'networkidle' });
     await expect(page.getByRole('heading', { name: 'Escolha seu Procedimento' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Volume Cristal' })).toBeVisible();
 
-    expect(serverErrors).toEqual([]);
-    expect(consoleErrors).toEqual([]);
+    expect(serverErrors, `Server errors: ${serverErrors.join(' | ')}`).toEqual([]);
+    expect(consoleErrors, `Console errors: ${consoleErrors.join(' | ')}`).toEqual([]);
   });
 
   test('6. Authenticated Responsiveness (5 viewports) & Desktop/Mobile Menu Accessibility', async ({ page }) => {
