@@ -123,7 +123,7 @@ async function main() {
   // 4. Automações WhatsApp padrão (desabilitadas por padrão até configurar provedor real)
   const defaultAutomations = [
     {
-      template_type: 'BOOKING_CONFIRMATION',
+      template_type: 'CONFIRMATION_REQUEST',
       message_template: 'Olá {cliente}! Seu horário para {servico} foi agendado para {data} às {hora}.',
       timing_hours: 0,
     },
@@ -133,7 +133,7 @@ async function main() {
       timing_hours: 24,
     },
     {
-      template_type: 'MAINTENANCE_REMINDER',
+      template_type: 'MAINTENANCE_DUE',
       message_template: 'Olá {cliente}! Está chegando a hora da sua manutenção de cílios. Deseja reservar seu horário?',
       timing_hours: 504,
     },
