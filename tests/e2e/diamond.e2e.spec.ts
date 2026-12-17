@@ -84,9 +84,9 @@ test.describe('Operation Diamond — Full Authenticated Business Journeys', () =
 
     await page.goto('/clientes', { waitUntil: 'networkidle' });
     await page.getByRole('button', { name: /Nova Cliente/i }).click();
-    await page.getByPlaceholder(/Ex: Ana Paula/i).fill(clientName);
-    await page.getByPlaceholder(/11 99999-9999/i).first().fill(clientPhone);
-    await page.getByRole('button', { name: /Salvar Cliente|Cadastrar/i }).click();
+    await page.getByPlaceholder('Ex: Mariana Silva Santos').fill(clientName);
+    await page.getByPlaceholder('11987654321').fill(clientPhone);
+    await page.getByRole('button', { name: /Cadastrar Cliente/i }).click();
     await expect(page.getByText(clientName).first()).toBeVisible({ timeout: 10000 });
 
     await page.reload({ waitUntil: 'networkidle' });
