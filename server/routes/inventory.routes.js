@@ -187,7 +187,7 @@ router.post('/movement', async (req, res) => {
 
     const lockKey = `inv:${orgId}:${inventory_item_id}`;
     const result = await prisma.$transaction(async (tx) => {
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
 
       const item = await tx.inventoryItem.findFirst({
         where: { id: inventory_item_id, organization_id: orgId },

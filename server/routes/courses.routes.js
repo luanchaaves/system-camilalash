@@ -135,7 +135,7 @@ router.post('/:id/enroll', authorize('OWNER', 'ADMIN', 'MANAGER', 'RECEPTIONIST'
 
     const lockKey = `course_enroll:${orgId}:${id}`;
     const result = await prisma.$transaction(async (tx) => {
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
 
       const course = await tx.course.findFirst({
         where: { id, organization_id: orgId },
